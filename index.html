@@ -37,6 +37,9 @@
   </div>
   <style>@keyframes bmspin{to{transform:rotate(360deg)}}</style>
   <script>
+    window.onerror = function(msg, url, line) { document.getElementById('bm-boot').innerHTML = '<div style="color:red;padding:20px;font-family:monospace;">Error: ' + msg + '<br>Line: ' + line + '</div>'; };
+
+
     // אם הספריות לא נטענו (אין רשת) — להציג הודעה ברורה במקום מסך לבן
     setTimeout(function () {
       if (!window.React || !window.ReactDOM) {
