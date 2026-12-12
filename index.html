@@ -7,8 +7,11 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.25.6/babel.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Firebase (compat SDK) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;500;600;700&family=Rubik:wght@400;500;600;700&display=swap');
     html, body { margin: 0; background: #f1f5f9; }
@@ -36,7 +39,7 @@
   <script>
     // אם הספריות לא נטענו (אין רשת) — להציג הודעה ברורה במקום מסך לבן
     setTimeout(function () {
-      if (!window.React || !window.ReactDOM || !window.Babel) {
+      if (!window.React || !window.ReactDOM) {
         var r = document.getElementById('root');
         if (r) r.innerHTML = '<div style="font-family:sans-serif;direction:rtl;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f1f5f9;color:#334155;text-align:center;padding:28px">'
           + '<div style="max-width:340px"><div style="font-size:40px">📶</div>'
@@ -54,371 +57,646 @@
     });
   </script>
 
-  <script type="text/Javascript">
-    const { useState, useMemo, useEffect } = React;
-
-    const YEAR = '2026';
-    const CURRENT_MONTH = '2026-05';
-    const OPERATOR_CODE = '9999';
-    const MONTHS_SHORT = ['ינו','פבר','מרץ','אפר','מאי','יונ','יול','אוג','ספט','אוק','נוב','דצמ'];
-    const MONTHS_FULL = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
-    const WEEK_DAYS = ['א','ב','ג','ד','ה','ו','ש'];
-    const WEEK_FULL = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
-    const TICKET_STAGES = ['דווח', 'הצעת מחיר', 'תואם טכנאי', 'בטיפול', 'הושלם'];
-    const MAINT_CATS = [{ key: 'maintenance', label: 'תחזוקה', color: '#f59e0b' }, { key: 'inspection', label: 'בדיקות', color: '#3b82f6' }, { key: 'cleaning', label: 'ניקיון', color: '#22c55e' }, { key: 'payment', label: 'תשלומים', color: '#a855f7' }];
-    const catColor = (k) => { const c = MAINT_CATS.find(x => x.key === k); return c ? c.color : '#94a3b8'; };
-    const catLabel = (k) => { const c = MAINT_CATS.find(x => x.key === k); return c ? c.label : 'אחר'; };
-    const ymd = (y, m, d) => y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-    const mKey = (i) => `${YEAR}-${String(i + 1).padStart(2, '0')}`;
-    const REM_KEY = 'bm_resident_building';
-    const safeGet = () => { try { return window.localStorage.getItem(REM_KEY); } catch (e) { return null; } };
-    const safeSet = (v) => { try { window.localStorage.setItem(REM_KEY, v); } catch (e) {} };
-    const safeDel = () => { try { window.localStorage.removeItem(REM_KEY); } catch (e) {} };
-    const loadRem = () => { try { return JSON.parse(window.localStorage.getItem(REM_KEY) || 'null'); } catch (e) { return null; } };
-    const saveRem = (o) => { try { window.localStorage.setItem(REM_KEY, JSON.stringify(o)); } catch (e) {} };
-    const READ_KEY = 'bm_read_anns';
-    const loadRead = () => { try { const r = window.localStorage.getItem(READ_KEY); return r ? JSON.parse(r) : []; } catch (e) { return []; } };
-    const saveRead = (a) => { try { window.localStorage.setItem(READ_KEY, JSON.stringify(a)); } catch (e) {} };
-    const RTKT_KEY = 'bm_read_tickets';
-    const loadReadTkt = () => { try { const r = window.localStorage.getItem(RTKT_KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; } };
-    const saveReadTkt = (o) => { try { window.localStorage.setItem(RTKT_KEY, JSON.stringify(o)); } catch (e) {} };
-    const DATA_KEY = 'bm_data_v1';
-    const QUEUE_KEY = 'bm_queue_v1';
-    const loadData = () => { try { const raw = window.localStorage.getItem(DATA_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } };
-    const saveData = (d) => { try { window.localStorage.setItem(DATA_KEY, JSON.stringify(d)); } catch (e) {} };
-    const loadQueue = () => { try { const raw = window.localStorage.getItem(QUEUE_KEY); return raw ? JSON.parse(raw) : []; } catch (e) { return []; } };
-    const saveQueue = (q) => { try { window.localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch (e) {} };
-    const clearStored = () => { try { window.localStorage.removeItem(DATA_KEY); window.localStorage.removeItem(QUEUE_KEY); } catch (e) {} };
-    const OP_KEY = 'bm_operator_code';
-    const loadOp = () => { try { return window.localStorage.getItem(OP_KEY); } catch (e) { return null; } };
-    const saveOp = (v) => { try { window.localStorage.setItem(OP_KEY, v); } catch (e) {} };
-    const BILL_KEY = 'bm_billing';
-    const DEFAULT_BILLING = { payee: '', bank: '', branch: '', account: '', bitPhone: '', payboxPhone: '', whatsapp: '', monthlyFee: '', annualFee: '', trialDays: '' };
-    const loadBilling = () => { try { const r = window.localStorage.getItem(BILL_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } };
-    const saveBilling = (o) => { try { window.localStorage.setItem(BILL_KEY, JSON.stringify(o)); } catch (e) {} };
-    const HEB2LAT = { 'א':'','ב':'b','ג':'g','ד':'d','ה':'h','ו':'v','ז':'z','ח':'h','ט':'t','י':'y','כ':'k','ך':'k','ל':'l','מ':'m','ם':'m','נ':'n','ן':'n','ס':'s','ע':'','פ':'p','ף':'f','צ':'ts','ץ':'ts','ק':'k','ר':'r','ש':'sh','ת':'t' };
-    const _slug = (s) => (s || '').split('').map(c => HEB2LAT[c] !== undefined ? HEB2LAT[c] : (/[a-z0-9]/i.test(c) ? c.toLowerCase() : '')).join('');
-    const genUsername = (name, apt, taken) => {
-      const parts = (name || '').trim().split(/\s+/);
-      const sur = parts.length > 1 ? parts[parts.length - 1] : (parts[0] || 'user');
-      const base = (_slug(sur) || 'user') + apt;
-      let u = base, i = 1;
-      while (taken && taken.has(u)) { u = base + (++i); }
-      return u;
-    };
-    const genPassword = () => String(Math.floor(1000 + Math.random() * 9000));
-    const ensureAccounts = (blds) => blds.map(b => {
-      const taken = new Set();
-      const apartments = b.apartments.map(a => ({
+  <script>
+"use strict";
+const { useState, useMemo, useEffect } = React;
+/* =====================================================================
+   ===  Firebase — מלא/י כאן את פרטי הפרויקט שלך (Project settings)  ===
+   ===  Firebase Console -> Project settings -> Your apps -> Web app    ===
+   ===================================================================== */
+const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT.firebaseapp.com",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT.appspot.com",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+};
+// מזהה הבניין היחיד ב-Firestore (אוסף buildings, מסמך יחיד). אפשר להשאיר כברירת מחדל.
+const BUILDING_DOC_ID = "main";
+const FB_READY = (typeof firebase !== 'undefined') && firebaseConfig.apiKey && firebaseConfig.apiKey !== 'YOUR_API_KEY';
+let fbAuth = null, fbDb = null, fbGoogle = null;
+if (FB_READY) {
+    try {
+        firebase.initializeApp(firebaseConfig);
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+        fbGoogle = new firebase.auth.GoogleAuthProvider();
+        try {
+            fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        }
+        catch (e) { }
+    }
+    catch (e) {
+        console.error('Firebase init failed', e);
+    }
+}
+// Firestore דוחה ערכי undefined - ניקוי אובייקט לפני כתיבה
+const fbClean = (o) => JSON.parse(JSON.stringify(o));
+const YEAR = '2026';
+const CURRENT_MONTH = '2026-05';
+const OPERATOR_CODE = '9999';
+const MONTHS_SHORT = ['ינו', 'פבר', 'מרץ', 'אפר', 'מאי', 'יונ', 'יול', 'אוג', 'ספט', 'אוק', 'נוב', 'דצמ'];
+const MONTHS_FULL = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+const WEEK_DAYS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+const WEEK_FULL = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const TICKET_STAGES = ['דווח', 'הצעת מחיר', 'תואם טכנאי', 'בטיפול', 'הושלם'];
+const MAINT_CATS = [{ key: 'maintenance', label: 'תחזוקה', color: '#f59e0b' }, { key: 'inspection', label: 'בדיקות', color: '#3b82f6' }, { key: 'cleaning', label: 'ניקיון', color: '#22c55e' }, { key: 'payment', label: 'תשלומים', color: '#a855f7' }];
+const catColor = (k) => { const c = MAINT_CATS.find(x => x.key === k); return c ? c.color : '#94a3b8'; };
+const catLabel = (k) => { const c = MAINT_CATS.find(x => x.key === k); return c ? c.label : 'אחר'; };
+const ymd = (y, m, d) => y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+const mKey = (i) => `${YEAR}-${String(i + 1).padStart(2, '0')}`;
+const REM_KEY = 'bm_resident_building';
+const safeGet = () => { try {
+    return window.localStorage.getItem(REM_KEY);
+}
+catch (e) {
+    return null;
+} };
+const safeSet = (v) => { try {
+    window.localStorage.setItem(REM_KEY, v);
+}
+catch (e) { } };
+const safeDel = () => { try {
+    window.localStorage.removeItem(REM_KEY);
+}
+catch (e) { } };
+const loadRem = () => { try {
+    return JSON.parse(window.localStorage.getItem(REM_KEY) || 'null');
+}
+catch (e) {
+    return null;
+} };
+const saveRem = (o) => { try {
+    window.localStorage.setItem(REM_KEY, JSON.stringify(o));
+}
+catch (e) { } };
+const READ_KEY = 'bm_read_anns';
+const loadRead = () => { try {
+    const r = window.localStorage.getItem(READ_KEY);
+    return r ? JSON.parse(r) : [];
+}
+catch (e) {
+    return [];
+} };
+const saveRead = (a) => { try {
+    window.localStorage.setItem(READ_KEY, JSON.stringify(a));
+}
+catch (e) { } };
+const RTKT_KEY = 'bm_read_tickets';
+const loadReadTkt = () => { try {
+    const r = window.localStorage.getItem(RTKT_KEY);
+    return r ? JSON.parse(r) : {};
+}
+catch (e) {
+    return {};
+} };
+const saveReadTkt = (o) => { try {
+    window.localStorage.setItem(RTKT_KEY, JSON.stringify(o));
+}
+catch (e) { } };
+const DATA_KEY = 'bm_data_v1';
+const QUEUE_KEY = 'bm_queue_v1';
+const loadData = () => { try {
+    const raw = window.localStorage.getItem(DATA_KEY);
+    return raw ? JSON.parse(raw) : null;
+}
+catch (e) {
+    return null;
+} };
+const saveData = (d) => { try {
+    window.localStorage.setItem(DATA_KEY, JSON.stringify(d));
+}
+catch (e) { } };
+const loadQueue = () => { try {
+    const raw = window.localStorage.getItem(QUEUE_KEY);
+    return raw ? JSON.parse(raw) : [];
+}
+catch (e) {
+    return [];
+} };
+const saveQueue = (q) => { try {
+    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+}
+catch (e) { } };
+const clearStored = () => { try {
+    window.localStorage.removeItem(DATA_KEY);
+    window.localStorage.removeItem(QUEUE_KEY);
+}
+catch (e) { } };
+const OP_KEY = 'bm_operator_code';
+const loadOp = () => { try {
+    return window.localStorage.getItem(OP_KEY);
+}
+catch (e) {
+    return null;
+} };
+const saveOp = (v) => { try {
+    window.localStorage.setItem(OP_KEY, v);
+}
+catch (e) { } };
+const BILL_KEY = 'bm_billing';
+const DEFAULT_BILLING = { payee: '', bank: '', branch: '', account: '', bitPhone: '', payboxPhone: '', whatsapp: '', monthlyFee: '', annualFee: '', trialDays: '' };
+const loadBilling = () => { try {
+    const r = window.localStorage.getItem(BILL_KEY);
+    return r ? JSON.parse(r) : null;
+}
+catch (e) {
+    return null;
+} };
+const saveBilling = (o) => { try {
+    window.localStorage.setItem(BILL_KEY, JSON.stringify(o));
+}
+catch (e) { } };
+const HEB2LAT = { 'א': '', 'ב': 'b', 'ג': 'g', 'ד': 'd', 'ה': 'h', 'ו': 'v', 'ז': 'z', 'ח': 'h', 'ט': 't', 'י': 'y', 'כ': 'k', 'ך': 'k', 'ל': 'l', 'מ': 'm', 'ם': 'm', 'נ': 'n', 'ן': 'n', 'ס': 's', 'ע': '', 'פ': 'p', 'ף': 'f', 'צ': 'ts', 'ץ': 'ts', 'ק': 'k', 'ר': 'r', 'ש': 'sh', 'ת': 't' };
+const _slug = (s) => (s || '').split('').map(c => HEB2LAT[c] !== undefined ? HEB2LAT[c] : (/[a-z0-9]/i.test(c) ? c.toLowerCase() : '')).join('');
+const genUsername = (name, apt, taken) => {
+    const parts = (name || '').trim().split(/\s+/);
+    const sur = parts.length > 1 ? parts[parts.length - 1] : (parts[0] || 'user');
+    const base = (_slug(sur) || 'user') + apt;
+    let u = base, i = 1;
+    while (taken && taken.has(u)) {
+        u = base + (++i);
+    }
+    return u;
+};
+const genPassword = () => String(Math.floor(1000 + Math.random() * 9000));
+const ensureAccounts = (blds) => blds.map(b => {
+    const taken = new Set();
+    const apartments = b.apartments.map(a => ({
         ...a,
         residents: a.residents.map(r => {
-          const username = r.username || genUsername(r.name, a.number, taken);
-          taken.add(username);
-          return { ...r, username, password: r.password || '1234', mustChange: r.mustChange !== undefined ? r.mustChange : true, committee: r.committee || false };
+            const username = r.username || genUsername(r.name, a.number, taken);
+            taken.add(username);
+            return { ...r, username, password: r.password || '1234', mustChange: r.mustChange !== undefined ? r.mustChange : true, committee: r.committee || false };
         })
-      }));
-      const apartments2 = apartments.map(a => ({ exempt: a.exempt || false, ...a }));
-      const maintenance = (b.maintenance || []).map(m => m.date ? { category: 'maintenance', ...m } : { id: m.id, title: m.title, date: '2026-' + String(m.month).padStart(2, '0') + '-15', category: 'maintenance' });
-      const maintCats = (b.maintCats && b.maintCats.length) ? b.maintCats : MAINT_CATS.map(c => ({ ...c }));
-      const tickets = (b.tickets || []).map(tk => ({ ...tk, steps: tk.steps || [] }));
-      return { ...b, apartments: apartments2, tickets, maintenance, maintCats, recurring: b.recurring || [], special: b.special || null, reports: b.reports || [], billingPaid: b.billingPaid || false, plan: b.plan || null, trialStart: b.trialStart || null, trialDays: b.trialDays != null ? b.trialDays : '' };
-    });
-
-    const makeIcon = (paths) => ({ className = "" }) => (
-      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-        dangerouslySetInnerHTML={{ __html: paths }} />
-    );
-    const LayoutDashboard = makeIcon('<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>');
-    const Users = makeIcon('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>');
-    const Wrench = makeIcon('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>');
-    const Receipt = makeIcon('<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>');
-    const FileText = makeIcon('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>');
-    const Plus = makeIcon('<path d="M5 12h14"/><path d="M12 5v14"/>');
-    const CheckCircle2 = makeIcon('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>');
-    const AlertCircle = makeIcon('<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>');
-    const Upload = makeIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>');
-    const Download = makeIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>');
-    const Bell = makeIcon('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
-    const Building2 = makeIcon('<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>');
-    const DollarSign = makeIcon('<line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>');
-    const TrendingUp = makeIcon('<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>');
-    const Wallet = makeIcon('<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>');
-    const Folder = makeIcon('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
-    const Phone = makeIcon('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>');
-    const Car = makeIcon('<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>');
-    const X = makeIcon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
-    const CalendarDays = makeIcon('<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>');
-    const Trash2 = makeIcon('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>');
-    const ChevronLeft = makeIcon('<path d="m15 18-6-6 6-6"/>');
-    const Eye = makeIcon('<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>');
-    const EyeOff = makeIcon('<path d="M9.88 9.88a3 3 0 0 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>');
-    const Megaphone = makeIcon('<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>');
-    const LogOut = makeIcon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>');
-    const ShieldCheck = makeIcon('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>');
-    const UserRound = makeIcon('<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>');
-    const Clock = makeIcon('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>');
-    const Lock = makeIcon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>');
-    const MapPin = makeIcon('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>');
-    const LayoutGrid = makeIcon('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>');
-    const Pencil = makeIcon('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>');
-    const Database = makeIcon('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>');
-
-    function MonthStrip({ payments }) {
-      return (
-        <div className="flex gap-1">
-          {Array.from({ length: 12 }).map((_, i) => {
-            const key = mKey(i);
-            const paid = payments[key] != null;
-            const isCurrent = key === CURRENT_MONTH;
-            const isPast = key < CURRENT_MONTH;
-            let cls = 'bg-slate-200';
-            if (paid) cls = 'bg-emerald-500';
-            else if (isCurrent) cls = 'bg-amber-400';
-            else if (isPast) cls = 'bg-rose-400';
-            return <div key={i} title={MONTHS_FULL[i]} className={`h-1.5 flex-1 rounded-full ${cls}`}></div>;
-          })}
-        </div>
-      );
-    }
-
-    function Toggle({ on, onClick, offColor }) {
-      return (
-        <button onClick={onClick} className={`w-11 h-6 rounded-full transition relative flex-shrink-0 ${on ? 'bg-emerald-500' : (offColor || 'bg-slate-300')}`}>
-          <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-0.5' : 'right-0.5'}`}></span>
-        </button>
-      );
-    }
-
-    const SEED_BUILDINGS = [
-        {
-          id: 1, name: 'רחוב הרצל 12', address: 'תל אביב', committeeCode: '1234', residentCode: '1111', plan: null, adsEnabled: false,
-          apartments: [
+    }));
+    const apartments2 = apartments.map(a => ({ exempt: a.exempt || false, ...a }));
+    const maintenance = (b.maintenance || []).map(m => m.date ? { category: 'maintenance', ...m } : { id: m.id, title: m.title, date: '2026-' + String(m.month).padStart(2, '0') + '-15', category: 'maintenance' });
+    const maintCats = (b.maintCats && b.maintCats.length) ? b.maintCats : MAINT_CATS.map(c => ({ ...c }));
+    const tickets = (b.tickets || []).map(tk => ({ ...tk, steps: tk.steps || [] }));
+    return { ...b, apartments: apartments2, tickets, maintenance, maintCats, recurring: b.recurring || [], special: b.special || null, reports: b.reports || [], billingPaid: b.billingPaid || false, plan: b.plan || null, trialStart: b.trialStart || null, trialDays: b.trialDays != null ? b.trialDays : '' };
+});
+const makeIcon = (paths) => ({ className = "" }) => (React.createElement("svg", { className: className, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", dangerouslySetInnerHTML: { __html: paths } }));
+const LayoutDashboard = makeIcon('<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>');
+const Users = makeIcon('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>');
+const Wrench = makeIcon('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>');
+const Receipt = makeIcon('<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>');
+const FileText = makeIcon('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>');
+const Plus = makeIcon('<path d="M5 12h14"/><path d="M12 5v14"/>');
+const CheckCircle2 = makeIcon('<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>');
+const AlertCircle = makeIcon('<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>');
+const Upload = makeIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>');
+const Download = makeIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>');
+const Bell = makeIcon('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>');
+const Building2 = makeIcon('<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>');
+const DollarSign = makeIcon('<line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>');
+const TrendingUp = makeIcon('<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>');
+const Wallet = makeIcon('<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>');
+const Folder = makeIcon('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>');
+const Phone = makeIcon('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>');
+const Car = makeIcon('<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>');
+const X = makeIcon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
+const CalendarDays = makeIcon('<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>');
+const Trash2 = makeIcon('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>');
+const ChevronLeft = makeIcon('<path d="m15 18-6-6 6-6"/>');
+const Eye = makeIcon('<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>');
+const EyeOff = makeIcon('<path d="M9.88 9.88a3 3 0 0 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>');
+const Megaphone = makeIcon('<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>');
+const LogOut = makeIcon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>');
+const ShieldCheck = makeIcon('<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>');
+const UserRound = makeIcon('<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>');
+const Clock = makeIcon('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>');
+const Lock = makeIcon('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>');
+const MapPin = makeIcon('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>');
+const LayoutGrid = makeIcon('<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>');
+const Pencil = makeIcon('<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>');
+const Database = makeIcon('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>');
+function MonthStrip({ payments }) {
+    return (React.createElement("div", { className: "flex gap-1" }, Array.from({ length: 12 }).map((_, i) => {
+        const key = mKey(i);
+        const paid = payments[key] != null;
+        const isCurrent = key === CURRENT_MONTH;
+        const isPast = key < CURRENT_MONTH;
+        let cls = 'bg-slate-200';
+        if (paid)
+            cls = 'bg-emerald-500';
+        else if (isCurrent)
+            cls = 'bg-amber-400';
+        else if (isPast)
+            cls = 'bg-rose-400';
+        return React.createElement("div", { key: i, title: MONTHS_FULL[i], className: `h-1.5 flex-1 rounded-full ${cls}` });
+    })));
+}
+function Toggle({ on, onClick, offColor }) {
+    return (React.createElement("button", { onClick: onClick, className: `w-11 h-6 rounded-full transition relative flex-shrink-0 ${on ? 'bg-emerald-500' : (offColor || 'bg-slate-300')}` },
+        React.createElement("span", { className: `absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-0.5' : 'right-0.5'}` })));
+}
+const SEED_BUILDINGS = [
+    {
+        id: 1, name: 'רחוב הרצל 12', address: 'תל אביב', committeeCode: '1234', residentCode: '1111', plan: null, adsEnabled: false,
+        apartments: [
             { id: 1, number: 1, floor: '1', parking: '12', notes: '', monthlyFee: 150, residents: [{ name: 'משה כהן', phone: '050-1234567', role: 'בעלים' }], payments: { '2026-01': 150, '2026-02': 150, '2026-03': 150, '2026-04': 150, '2026-05': 150 }, debt: 0 },
             { id: 2, number: 2, floor: '1', parking: '14', notes: 'משכיר את הדירה', monthlyFee: 150, residents: [{ name: 'דנה לוי', phone: '052-7654321', role: 'בעלים' }, { name: 'אורן שוכר', phone: '054-1112222', role: 'שוכר' }], payments: { '2026-01': 150, '2026-02': 150, '2026-03': 150, '2026-04': 150 }, debt: 150 },
             { id: 3, number: 3, floor: '2', parking: '21', notes: '', monthlyFee: 150, residents: [{ name: 'יוסי מזרחי', phone: '053-3334444', role: 'בעלים' }], payments: { '2026-01': 150, '2026-02': 150, '2026-03': 150, '2026-04': 150, '2026-05': 150 }, debt: 0 },
             { id: 4, number: 4, floor: '2', parking: '23', notes: 'פיגור של חודשיים', monthlyFee: 150, residents: [{ name: 'רונית פרץ', phone: '050-5556666', role: 'בעלים' }], payments: { '2026-01': 150, '2026-02': 150, '2026-03': 150 }, debt: 300 },
             { id: 5, number: 5, floor: '3', parking: '31', notes: '', monthlyFee: 150, residents: [{ name: 'אבי אברהם', phone: '058-7778888', role: 'בעלים' }], payments: { '2026-01': 150, '2026-02': 150, '2026-03': 150, '2026-04': 150, '2026-05': 150 }, debt: 0 },
-          ],
-          tickets: [
+        ],
+        tickets: [
             { id: 1, title: 'תיקון אינטרקום בכניסה', status: 'טופל', createdDate: '2026-05-10', resolvedDate: '2026-05-11', resolvedHours: 24, public: true },
             { id: 2, title: 'נזילה בקומה 2', status: 'בטיפול', createdDate: '2026-05-28', resolvedDate: null, resolvedHours: null, public: true },
             { id: 3, title: 'החלפת נורה בלובי', status: 'טופל', createdDate: '2026-05-15', resolvedDate: '2026-05-15', resolvedHours: 2, public: true },
-          ],
-          expenses: [
+        ],
+        expenses: [
             { id: 1, description: 'חברת מעליות - שירות חודשי', amount: 450, date: '2026-05-01', category: 'מעלית', type: 'קבוע', payMethod: 'ה.בנקאית', notes: '', invoiceName: 'invoice_elevator_may.pdf' },
             { id: 2, description: 'גינון וטיפוח חצר', amount: 300, date: '2026-05-05', category: 'גינון', type: 'קבוע', payMethod: 'ה.בנקאית', notes: '', invoiceName: 'garden_receipt.jpg' },
             { id: 3, description: 'תיקון אינטרקום - חשמלאי', amount: 250, date: '2026-05-11', category: 'תחזוקה', type: 'מזדמן', payMethod: 'אשראי', notes: 'תיקון דחוף', invoiceName: 'intercom_fix.pdf' },
-          ],
-          quarterlyBalances: [{ quarter: 'Q1-2026', balance: 4500 }],
-          announcements: [{ id: 1, title: 'ניקיון יסודי בחדר המדרגות', body: 'ביום חמישי הקרוב בשעות הבוקר יתקיים ניקיון יסודי. נא לפנות חפצים אישיים מהמסדרונות.', date: '2026-05-20' }],
-          maintenance: [{ id: 1, title: 'בדיקת מערכת כיבוי אש', date: '2026-06-03', category: 'inspection' }, { id: 2, title: 'ניקוי מאגר מים שנתי', date: '2026-06-17', category: 'cleaning' }, { id: 3, title: 'בדיקת מעלית תקופתית', date: '2026-06-24', category: 'inspection' }, { id: 4, title: 'תשלום ביטוח מבנה', date: '2026-06-10', category: 'payment' }, { id: 5, title: 'תחזוקת גנרטור', date: '2026-06-27', category: 'maintenance' }],
-          visibility: { faults: true, finance: false, expenses: false },
-        },
-        {
-          id: 2, name: 'שדרות בן גוריון 8', address: 'רמת גן', committeeCode: '5678', residentCode: '2222', plan: null, adsEnabled: false,
-          apartments: [
+        ],
+        quarterlyBalances: [{ quarter: 'Q1-2026', balance: 4500 }],
+        announcements: [{ id: 1, title: 'ניקיון יסודי בחדר המדרגות', body: 'ביום חמישי הקרוב בשעות הבוקר יתקיים ניקיון יסודי. נא לפנות חפצים אישיים מהמסדרונות.', date: '2026-05-20' }],
+        maintenance: [{ id: 1, title: 'בדיקת מערכת כיבוי אש', date: '2026-06-03', category: 'inspection' }, { id: 2, title: 'ניקוי מאגר מים שנתי', date: '2026-06-17', category: 'cleaning' }, { id: 3, title: 'בדיקת מעלית תקופתית', date: '2026-06-24', category: 'inspection' }, { id: 4, title: 'תשלום ביטוח מבנה', date: '2026-06-10', category: 'payment' }, { id: 5, title: 'תחזוקת גנרטור', date: '2026-06-27', category: 'maintenance' }],
+        visibility: { faults: true, finance: false, expenses: false },
+    },
+    {
+        id: 2, name: 'שדרות בן גוריון 8', address: 'רמת גן', committeeCode: '5678', residentCode: '2222', plan: null, adsEnabled: false,
+        apartments: [
             { id: 1, number: 1, floor: '1', parking: 'A1', notes: '', monthlyFee: 120, residents: [{ name: 'נועה גולן', phone: '050-2223344', role: 'בעלים' }], payments: { '2026-01': 120, '2026-02': 120, '2026-03': 120, '2026-04': 120, '2026-05': 120 }, debt: 0 },
             { id: 2, number: 2, floor: '2', parking: 'A2', notes: '', monthlyFee: 120, residents: [{ name: 'איתי ברק', phone: '052-9988776', role: 'בעלים' }], payments: { '2026-01': 120, '2026-02': 120, '2026-03': 120 }, debt: 240 },
             { id: 3, number: 3, floor: '3', parking: 'A3', notes: '', monthlyFee: 120, residents: [{ name: 'שירה דהן', phone: '054-4455667', role: 'בעלים' }], payments: { '2026-01': 120, '2026-02': 120, '2026-03': 120, '2026-04': 120, '2026-05': 120 }, debt: 0 },
-          ],
-          tickets: [
+        ],
+        tickets: [
             { id: 1, title: 'דלת כניסה לא ננעלת', status: 'בטיפול', createdDate: '2026-05-22', resolvedDate: null, resolvedHours: null, public: true },
-          ],
-          expenses: [
+        ],
+        expenses: [
             { id: 1, description: 'ניקיון חודשי', amount: 280, date: '2026-05-03', category: 'תחזוקה', type: 'קבוע', payMethod: 'ה.בנקאית', notes: '', invoiceName: 'cleaning_may.pdf' },
-          ],
-          quarterlyBalances: [{ quarter: 'Q1-2026', balance: 1900 }],
-          announcements: [],
-          maintenance: [{ id: 1, title: 'ניקוי גג ומרזבים', date: '2026-06-12', category: 'cleaning' }],
-          visibility: { faults: true, finance: false, expenses: false },
-        },
-      ];
-
-    function BuildingManagementApp() {
-      const [buildings, setBuildings] = useState(() => { const saved = loadData(); return (saved && Array.isArray(saved) && saved.length) ? saved : ensureAccounts(SEED_BUILDINGS); });
-
-      const remembered = loadRem();
-      const remBuildingId = (remembered && (remembered.b === 1 || remembered.b === 2)) ? remembered.b : null;
-      const remUsername = remBuildingId ? remembered.u : null;
-      const [screen, setScreen] = useState(remBuildingId ? 'app' : 'login'); // login | operator | app
-      const [role, setRole] = useState(remBuildingId ? 'resident' : null); // committee | resident
-      const [currentBuildingId, setCurrentBuildingId] = useState(remBuildingId);
-      const [cameFromOperator, setCameFromOperator] = useState(false);
-      const [activeTab, setActiveTab] = useState(remBuildingId ? 'updates' : 'dashboard');
-      const [loginMode, setLoginMode] = useState(null); // committee | operator | resident
-      const [code, setCode] = useState('');
-      const [codeError, setCodeError] = useState(false);
-      const [newBuilding, setNewBuilding] = useState({ name: '', address: '', committeeCode: '', residentCode: '' });
-      const [editBuilding, setEditBuilding] = useState(null);
-      const [newRTicket, setNewRTicket] = useState('');
-      const [residentSession, setResidentSession] = useState(remUsername);
-      const [loginUser, setLoginUser] = useState('');
-      const [loginPass, setLoginPass] = useState('');
-      const [loginError, setLoginError] = useState(false);
-      const [reg, setReg] = useState({ name: '', address: '', committeeCode: '', residentCode: '', contactName: '', contactPhone: '' });
-      const [regError, setRegError] = useState('');
-      const [readAnns, setReadAnns] = useState(() => loadRead());
-      const [openedAnn, setOpenedAnn] = useState(null);
-      const [newPw1, setNewPw1] = useState('');
-      const [newPw2, setNewPw2] = useState('');
-      const [pwError, setPwError] = useState('');
-
-      const [newApt, setNewApt] = useState({ number: '', name: '' });
-      const [bulkFee, setBulkFee] = useState('');
-      const [bulkFeeMsg, setBulkFeeMsg] = useState('');
-      const [spTitle, setSpTitle] = useState('');
-      const [spAmount, setSpAmount] = useState('');
-      const [spDue, setSpDue] = useState('');
-      const [confirmEndSpecial, setConfirmEndSpecial] = useState(false);
-      const [confirmDeleteApt, setConfirmDeleteApt] = useState(null);
-      const [newTicket, setNewTicket] = useState({ title: '' });
-      const [editTicketId, setEditTicketId] = useState(null);
-      const [editTicketTitle, setEditTicketTitle] = useState('');
-      const [confirmDeleteTicket, setConfirmDeleteTicket] = useState(null);
-      const [openStepsId, setOpenStepsId] = useState(null);
-      const [newStepText, setNewStepText] = useState('');
-      const [newStepDate, setNewStepDate] = useState(new Date().toISOString().split('T')[0]);
-      const [readTickets, setReadTickets] = useState(() => loadReadTkt());
-      const [newExpense, setNewExpense] = useState({ description: '', amount: '', category: '', type: 'קבוע', payMethod: 'ה.בנקאית', notes: '', invoiceName: '' });
-      const [newBalance, setNewBalance] = useState({ quarter: 'Q2-2026', balance: '' });
-      const [newAnn, setNewAnn] = useState({ title: '', body: '' });
-      const [balanceUpdated, setBalanceUpdated] = useState(false);
-      const [reportMsg, setReportMsg] = useState('');
-      const [confirmPay, setConfirmPay] = useState(null);
-      const [selectedId, setSelectedId] = useState(null);
-      const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
-      const [queue, setQueue] = useState(() => loadQueue());
-      const [backupScope, setBackupScope] = useState('current');
-      const [backupMsg, setBackupMsg] = useState('');
-      const [operatorCode, setOperatorCode] = useState(() => loadOp() || OPERATOR_CODE);
-      const [opCur, setOpCur] = useState('');
-      const [opNew, setOpNew] = useState('');
-      const [opMsg, setOpMsg] = useState('');
-      const today = new Date();
-      const [calYear, setCalYear] = useState(today.getFullYear());
-      const [calMonth, setCalMonth] = useState(today.getMonth());
-      const [selDate, setSelDate] = useState(null);
-      const [newMaint, setNewMaint] = useState('');
-      const [newMaintCat, setNewMaintCat] = useState('maintenance');
-      const [addDate, setAddDate] = useState(new Date().toISOString().split('T')[0]);
-      const [recurTitle, setRecurTitle] = useState('');
-      const [recurCat, setRecurCat] = useState('cleaning');
-      const [recurType, setRecurType] = useState('weekly');
-      const [recurDays, setRecurDays] = useState([]);
-      const [recurInterval, setRecurInterval] = useState(6);
-      const [newCatLabel, setNewCatLabel] = useState('');
-      const [newCatColor, setNewCatColor] = useState('#6366f1');
-      const [editCats, setEditCats] = useState(false);
-
-      const updateBuilding = (id, updater) => setBuildings(prev => prev.map(bb => bb.id === id ? (typeof updater === 'function' ? updater(bb) : { ...bb, ...updater }) : bb));
-      useEffect(() => { saveData(buildings); }, [buildings]);
-      useEffect(() => { saveQueue(queue); }, [queue]);
-      useEffect(() => {
-        const up = () => setOnline(true); const down = () => setOnline(false);
-        window.addEventListener('online', up); window.addEventListener('offline', down);
-        return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
-      }, []);
-      useEffect(() => {
-        if (online && queue.some(q => q.status === 'pending')) {
-          setBuildings(prev => prev.map(bb => ({ ...bb, tickets: bb.tickets.map(tk => tk.pendingSync ? { ...tk, pendingSync: false } : tk) })));
-          setQueue(prev => prev.map(q => q.status === 'pending' ? { ...q, status: 'sent' } : q));
+        ],
+        quarterlyBalances: [{ quarter: 'Q1-2026', balance: 1900 }],
+        announcements: [],
+        maintenance: [{ id: 1, title: 'ניקוי גג ומרזבים', date: '2026-06-12', category: 'cleaning' }],
+        visibility: { faults: true, finance: false, expenses: false },
+    },
+];
+function BuildingManagementApp() {
+    var _a;
+    // הנתונים מגיעים חיים מ-Firestore (onSnapshot) — אין טעינה מקומית
+    const [buildings, setBuildings] = useState([]);
+    const [dataReady, setDataReady] = useState(false);
+    // אימות Firebase (ועד = Google; דייר = קוד)
+    const [fbUser, setFbUser] = useState(undefined); // undefined=בטעינה, null=לא מחובר, object=מחובר
+    const [accessState, setAccessState] = useState('idle'); // idle | checking | denied | ok
+    const [allowedEmails, setAllowedEmails] = useState([]); // לניהול מורשים ע"י הוועד
+    const [newAllowedEmail, setNewAllowedEmail] = useState('');
+    const [allowedMsg, setAllowedMsg] = useState('');
+    const [screen, setScreen] = useState('login'); // login | changePw | app
+    const [role, setRole] = useState(null); // committee | resident
+    const [currentBuildingId, setCurrentBuildingId] = useState(null);
+    const [cameFromOperator, setCameFromOperator] = useState(false);
+    const [activeTab, setActiveTab] = useState('dashboard');
+    const [loginMode, setLoginMode] = useState(null); // committee | resident
+    const [code, setCode] = useState('');
+    const [codeError, setCodeError] = useState(false);
+    const [newBuilding, setNewBuilding] = useState({ name: '', address: '', committeeCode: '', residentCode: '' });
+    const [editBuilding, setEditBuilding] = useState(null);
+    const [newRTicket, setNewRTicket] = useState('');
+    const [residentSession, setResidentSession] = useState(null);
+    const [loginUser, setLoginUser] = useState('');
+    const [loginPass, setLoginPass] = useState('');
+    const [loginError, setLoginError] = useState(false);
+    const [reg, setReg] = useState({ name: '', address: '', committeeCode: '', residentCode: '', contactName: '', contactPhone: '' });
+    const [regError, setRegError] = useState('');
+    const [readAnns, setReadAnns] = useState(() => loadRead());
+    const [openedAnn, setOpenedAnn] = useState(null);
+    const [newPw1, setNewPw1] = useState('');
+    const [newPw2, setNewPw2] = useState('');
+    const [pwError, setPwError] = useState('');
+    const [newApt, setNewApt] = useState({ number: '', name: '' });
+    const [bulkFee, setBulkFee] = useState('');
+    const [bulkFeeMsg, setBulkFeeMsg] = useState('');
+    const [spTitle, setSpTitle] = useState('');
+    const [spAmount, setSpAmount] = useState('');
+    const [spDue, setSpDue] = useState('');
+    const [confirmEndSpecial, setConfirmEndSpecial] = useState(false);
+    const [confirmDeleteApt, setConfirmDeleteApt] = useState(null);
+    const [newTicket, setNewTicket] = useState({ title: '' });
+    const [editTicketId, setEditTicketId] = useState(null);
+    const [editTicketTitle, setEditTicketTitle] = useState('');
+    const [confirmDeleteTicket, setConfirmDeleteTicket] = useState(null);
+    const [openStepsId, setOpenStepsId] = useState(null);
+    const [newStepText, setNewStepText] = useState('');
+    const [newStepDate, setNewStepDate] = useState(new Date().toISOString().split('T')[0]);
+    const [readTickets, setReadTickets] = useState(() => loadReadTkt());
+    const [newExpense, setNewExpense] = useState({ description: '', amount: '', category: '', type: 'קבוע', payMethod: 'ה.בנקאית', notes: '', invoiceName: '' });
+    const [newBalance, setNewBalance] = useState({ quarter: 'Q2-2026', balance: '' });
+    const [newAnn, setNewAnn] = useState({ title: '', body: '' });
+    const [balanceUpdated, setBalanceUpdated] = useState(false);
+    const [reportMsg, setReportMsg] = useState('');
+    const [confirmPay, setConfirmPay] = useState(null);
+    const [selectedId, setSelectedId] = useState(null);
+    const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+    const [queue, setQueue] = useState(() => loadQueue());
+    const [backupScope, setBackupScope] = useState('current');
+    const [backupMsg, setBackupMsg] = useState('');
+    const [operatorCode, setOperatorCode] = useState(() => loadOp() || OPERATOR_CODE);
+    const [opCur, setOpCur] = useState('');
+    const [opNew, setOpNew] = useState('');
+    const [opMsg, setOpMsg] = useState('');
+    const today = new Date();
+    const [calYear, setCalYear] = useState(today.getFullYear());
+    const [calMonth, setCalMonth] = useState(today.getMonth());
+    const [selDate, setSelDate] = useState(null);
+    const [newMaint, setNewMaint] = useState('');
+    const [newMaintCat, setNewMaintCat] = useState('maintenance');
+    const [addDate, setAddDate] = useState(new Date().toISOString().split('T')[0]);
+    const [recurTitle, setRecurTitle] = useState('');
+    const [recurCat, setRecurCat] = useState('cleaning');
+    const [recurType, setRecurType] = useState('weekly');
+    const [recurDays, setRecurDays] = useState([]);
+    const [recurInterval, setRecurInterval] = useState(6);
+    const [newCatLabel, setNewCatLabel] = useState('');
+    const [newCatColor, setNewCatColor] = useState('#6366f1');
+    const [editCats, setEditCats] = useState(false);
+    // כתיבה ל-Firestore של מסמך בניין יחיד (אופטימי + write-through)
+    const persistBuilding = (bld) => { if (FB_READY && bld)
+        fbDb.collection('buildings').doc(String(bld.id)).set(fbClean(bld)).catch(e => console.error('persistBuilding', e)); };
+    const updateBuilding = (id, updater) => setBuildings(prev => {
+        const next = prev.map(bb => bb.id === id ? (typeof updater === 'function' ? updater(bb) : { ...bb, ...updater }) : bb);
+        const changed = next.find(bb => bb.id === id);
+        persistBuilding(changed);
+        return next;
+    });
+    // --- סנכרון חי של נתוני הבניין מ-Firestore ---
+    useEffect(() => {
+        if (!FB_READY) {
+            setDataReady(true);
+            return;
         }
-      }, [online]);
-      const pendingCount = queue.filter(q => q.status === 'pending').length;
-      const resetData = () => { clearStored(); safeDel(); setQueue([]); setBuildings(ensureAccounts(SEED_BUILDINGS)); };
-      const setMaintenance = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, maintenance: typeof u === 'function' ? u(bb.maintenance || []) : u }));
-      const addMaintenance = () => { if (!newMaint.trim() || !addDate) return; setMaintenance(prev => [...prev, { id: Date.now(), title: newMaint.trim(), date: addDate, category: newMaintCat }]); setNewMaint(''); };
-      const updateMaintenance = (id, patch) => setMaintenance(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m));
-      const prevMonth = () => { if (calMonth === 0) { setCalMonth(11); setCalYear(calYear - 1); } else setCalMonth(calMonth - 1); };
-      const nextMonth = () => { if (calMonth === 11) { setCalMonth(0); setCalYear(calYear + 1); } else setCalMonth(calMonth + 1); };
-      const removeMaintenance = (id) => setMaintenance(prev => prev.filter(m => m.id !== id));
-      const setRecurring = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, recurring: typeof u === 'function' ? u(bb.recurring || []) : u }));
-      const toggleRecurDay = (i) => setRecurDays(prev => prev.includes(i) ? prev.filter(x => x !== i) : [...prev, i].sort());
-      const addRecurring = () => {
-        if (!recurTitle.trim()) return;
+        const unsub = fbDb.collection('buildings').onSnapshot((snap) => {
+            if (snap.empty) {
+                // זריעת בניין הדגמה בפעם הראשונה
+                const seed = ensureAccounts([{ ...SEED_BUILDINGS[0], id: BUILDING_DOC_ID, name: 'שליו 10' }])[0];
+                fbDb.collection('buildings').doc(BUILDING_DOC_ID).set(fbClean(seed)).catch(e => console.error('seed', e));
+                setBuildings([seed]);
+                setDataReady(true);
+                return;
+            }
+            const arr = snap.docs.map(d => ensureAccounts([{ ...d.data(), id: d.id }])[0]);
+            setBuildings(arr);
+            setDataReady(true);
+        }, (err) => { console.error('buildings snapshot', err); setDataReady(true); });
+        return () => unsub();
+    }, []);
+    // --- אימות: אנונימי לקריאה לכולם + Google לוועד, מול allowed_users ---
+    useEffect(() => {
+        if (!FB_READY) {
+            setFbUser(null);
+            return;
+        }
+        const unsub = fbAuth.onAuthStateChanged(async (u) => {
+            if (!u) {
+                setFbUser(null);
+                fbAuth.signInAnonymously().catch(e => console.error('anon', e));
+                return;
+            }
+            setFbUser(u);
+            if (u.isAnonymous || !u.email) {
+                setAccessState('idle');
+                return;
+            } // אורח: דייר/צפייה
+            setAccessState('checking');
+            try {
+                const email = (u.email || '').toLowerCase();
+                const doc = await fbDb.collection('allowed_users').doc(email).get();
+                if (doc.exists) {
+                    setAccessState('ok');
+                }
+                else {
+                    setAccessState('denied');
+                    await fbAuth.signOut();
+                }
+            }
+            catch (e) {
+                console.error('allowed check', e);
+                setAccessState('denied');
+            }
+        });
+        return () => unsub();
+    }, []);
+    // כשהוועד אושר (Google) והנתונים נטענו — כניסה אוטומטית לבניין
+    useEffect(() => {
+        if (accessState === 'ok' && dataReady && buildings.length && screen === 'login') {
+            enterBuilding(buildings[0].id, 'committee', false);
+        }
+    }, [accessState, dataReady, buildings, screen]);
+    // --- סנכרון רשימת המורשים (לניהול ע"י הוועד) ---
+    useEffect(() => {
+        if (!FB_READY || role !== 'committee')
+            return;
+        const unsub = fbDb.collection('allowed_users').onSnapshot((snap) => {
+            setAllowedEmails(snap.docs.map(d => d.id));
+        }, (e) => console.error('allowed snapshot', e));
+        return () => unsub();
+    }, [role]);
+    useEffect(() => {
+        const up = () => setOnline(true);
+        const down = () => setOnline(false);
+        window.addEventListener('online', up);
+        window.addEventListener('offline', down);
+        return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+    }, []);
+    const pendingCount = queue.filter(q => q.status === 'pending').length;
+    const resetData = () => { };
+    // ניהול מורשים (ועד)
+    const addAllowedEmail = () => {
+        const em = newAllowedEmail.trim().toLowerCase();
+        if (!em || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) {
+            setAllowedMsg('כתובת מייל לא תקינה');
+            return;
+        }
+        if (!FB_READY) {
+            setAllowedMsg('נדרש חיבור Firebase');
+            return;
+        }
+        fbDb.collection('allowed_users').doc(em).set({ email: em, addedAt: new Date().toISOString() })
+            .then(() => { setNewAllowedEmail(''); setAllowedMsg('המייל נוסף לרשימת המורשים'); })
+            .catch(e => { console.error(e); setAllowedMsg('שגיאה בהוספה'); });
+    };
+    const removeAllowedEmail = (em) => {
+        if (!FB_READY)
+            return;
+        fbDb.collection('allowed_users').doc(em).delete().catch(e => console.error(e));
+    };
+    const signInCommittee = () => {
+        if (!FB_READY) {
+            setCodeError(true);
+            return;
+        }
+        setAccessState('checking');
+        fbAuth.signInWithPopup(fbGoogle).catch(e => { console.error('google signin', e); setAccessState('idle'); });
+    };
+    const setMaintenance = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, maintenance: typeof u === 'function' ? u(bb.maintenance || []) : u }));
+    const addMaintenance = () => { if (!newMaint.trim() || !addDate)
+        return; setMaintenance(prev => [...prev, { id: Date.now(), title: newMaint.trim(), date: addDate, category: newMaintCat }]); setNewMaint(''); };
+    const updateMaintenance = (id, patch) => setMaintenance(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m));
+    const prevMonth = () => { if (calMonth === 0) {
+        setCalMonth(11);
+        setCalYear(calYear - 1);
+    }
+    else
+        setCalMonth(calMonth - 1); };
+    const nextMonth = () => { if (calMonth === 11) {
+        setCalMonth(0);
+        setCalYear(calYear + 1);
+    }
+    else
+        setCalMonth(calMonth + 1); };
+    const removeMaintenance = (id) => setMaintenance(prev => prev.filter(m => m.id !== id));
+    const setRecurring = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, recurring: typeof u === 'function' ? u(bb.recurring || []) : u }));
+    const toggleRecurDay = (i) => setRecurDays(prev => prev.includes(i) ? prev.filter(x => x !== i) : [...prev, i].sort());
+    const addRecurring = () => {
+        if (!recurTitle.trim())
+            return;
         const dayed = recurType === 'weekly' || recurType === 'biweekly';
-        if (dayed && recurDays.length === 0) return;
-        if (recurType === 'monthly' && (!recurInterval || recurInterval < 1)) return;
+        if (dayed && recurDays.length === 0)
+            return;
+        if (recurType === 'monthly' && (!recurInterval || recurInterval < 1))
+            return;
         const item = dayed ? { id: Date.now(), title: recurTitle.trim(), category: recurCat, type: recurType, days: recurDays } : { id: Date.now(), title: recurTitle.trim(), category: recurCat, type: 'monthly', intervalMonths: Number(recurInterval) };
         setRecurring(prev => [...prev, item]);
-        setRecurTitle(''); setRecurDays([]);
-      };
-      const removeRecurring = (id) => setRecurring(prev => prev.filter(r => r.id !== id));
-      const recurLabel = (r) => {
-        if (r.type === 'monthly') return 'כל ' + r.intervalMonths + ' חודשים';
+        setRecurTitle('');
+        setRecurDays([]);
+    };
+    const removeRecurring = (id) => setRecurring(prev => prev.filter(r => r.id !== id));
+    const recurLabel = (r) => {
+        if (r.type === 'monthly')
+            return 'כל ' + r.intervalMonths + ' חודשים';
         const dayStr = r.days.length === 1 ? WEEK_FULL[r.days[0]] : r.days.map(d => WEEK_DAYS[d]).join(', ');
-        if (r.type === 'biweekly') return r.days.length === 1 ? 'כל שבועיים ביום ' + dayStr : 'כל שבועיים בימים: ' + dayStr;
+        if (r.type === 'biweekly')
+            return r.days.length === 1 ? 'כל שבועיים ביום ' + dayStr : 'כל שבועיים בימים: ' + dayStr;
         return r.days.length === 1 ? 'כל יום ' + dayStr : 'בימים: ' + dayStr;
-      };
-      const setMaintCats = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, maintCats: typeof u === 'function' ? u(bb.maintCats || MAINT_CATS) : u }));
-      const addCat = () => { if (!newCatLabel.trim()) return; setMaintCats(prev => [...prev, { key: 'c' + Date.now(), label: newCatLabel.trim(), color: newCatColor }]); setNewCatLabel(''); };
-      const updateCat = (key, patch) => setMaintCats(prev => prev.map(c => c.key === key ? { ...c, ...patch } : c));
-      const removeCat = (key) => { setMaintCats(prev => prev.filter(c => c.key !== key)); if (newMaintCat === key) setNewMaintCat('maintenance'); };
-      const changeOperatorCode = () => {
-        if (opCur !== operatorCode) { setOpMsg('הקוד הנוכחי שגוי'); return; }
-        if (!opNew || opNew.length < 4) { setOpMsg('הקוד החדש חייב להכיל לפחות 4 תווים'); return; }
-        setOperatorCode(opNew); saveOp(opNew); setOpCur(''); setOpNew(''); setOpMsg('קוד המנהל עודכן בהצלחה');
-      };
-      const [billing, setBilling] = useState(() => loadBilling() || DEFAULT_BILLING);
-      const [billingMsg, setBillingMsg] = useState('');
-      const [copied, setCopied] = useState('');
-      const saveBillingSettings = () => { saveBilling(billing); setBillingMsg('פרטי הגבייה נשמרו בהצלחה'); };
-      const copyText = (label, txt) => {
+    };
+    const setMaintCats = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, maintCats: typeof u === 'function' ? u(bb.maintCats || MAINT_CATS) : u }));
+    const addCat = () => { if (!newCatLabel.trim())
+        return; setMaintCats(prev => [...prev, { key: 'c' + Date.now(), label: newCatLabel.trim(), color: newCatColor }]); setNewCatLabel(''); };
+    const updateCat = (key, patch) => setMaintCats(prev => prev.map(c => c.key === key ? { ...c, ...patch } : c));
+    const removeCat = (key) => { setMaintCats(prev => prev.filter(c => c.key !== key)); if (newMaintCat === key)
+        setNewMaintCat('maintenance'); };
+    const changeOperatorCode = () => {
+        if (opCur !== operatorCode) {
+            setOpMsg('הקוד הנוכחי שגוי');
+            return;
+        }
+        if (!opNew || opNew.length < 4) {
+            setOpMsg('הקוד החדש חייב להכיל לפחות 4 תווים');
+            return;
+        }
+        setOperatorCode(opNew);
+        saveOp(opNew);
+        setOpCur('');
+        setOpNew('');
+        setOpMsg('קוד המנהל עודכן בהצלחה');
+    };
+    const [billing, setBilling] = useState(DEFAULT_BILLING);
+    useEffect(() => {
+        if (!FB_READY)
+            return;
+        const unsub = fbDb.collection('config').doc('app').onSnapshot((d) => {
+            if (d.exists && d.data() && d.data().billing)
+                setBilling({ ...DEFAULT_BILLING, ...d.data().billing });
+        }, (e) => console.error('billing snapshot', e));
+        return () => unsub();
+    }, []);
+    const [billingMsg, setBillingMsg] = useState('');
+    const [copied, setCopied] = useState('');
+    const saveBillingSettings = () => {
+        if (FB_READY)
+            fbDb.collection('config').doc('app').set({ billing: fbClean(billing) }, { merge: true }).catch(e => console.error('save billing', e));
+        setBillingMsg('פרטי התשלום נשמרו בהצלחה');
+    };
+    const copyText = (label, txt) => {
         const done = () => { setCopied(label); setTimeout(() => setCopied(''), 1500); };
         try {
-          if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done)); }
-          else fallbackCopy(txt, done);
-        } catch (e) { fallbackCopy(txt, done); }
-      };
-      const fallbackCopy = (txt, done) => {
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+            }
+            else
+                fallbackCopy(txt, done);
+        }
+        catch (e) {
+            fallbackCopy(txt, done);
+        }
+    };
+    const fallbackCopy = (txt, done) => {
         try {
-          const ta = document.createElement('textarea');
-          ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-9999px';
-          document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length);
-          document.execCommand('copy'); document.body.removeChild(ta); done();
-        } catch (e) { done(); }
-      };
-      const waLink = (method) => {
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.top = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, txt.length);
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            done();
+        }
+        catch (e) {
+            done();
+        }
+    };
+    const waLink = (method) => {
         const num = (billing.whatsapp || '').replace(/[^0-9]/g, '').replace(/^0/, '972');
         const msg = 'שלום, אני מ' + (b ? b.name : 'הבניין') + '. ברצוני לשלם דמי מנוי ' + ((b && b.plan === 'annual') ? 'שנתי' : 'חודשי') + (planAmount ? ' בסך ' + planAmount + ' ש"ח' : '') + ' באמצעות ' + method + '.';
         return 'https://wa.me/' + num + '?text=' + encodeURIComponent(msg);
-      };
-      const backupList = () => (backupScope === 'all' && cameFromOperator) ? buildings : (b ? [b] : []);
-      const exportJSON = () => {
+    };
+    const backupList = () => (backupScope === 'all' && cameFromOperator) ? buildings : (b ? [b] : []);
+    const exportJSON = () => {
         const data = backupList();
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-        const aE = document.createElement('a'); aE.href = URL.createObjectURL(blob);
+        const aE = document.createElement('a');
+        aE.href = URL.createObjectURL(blob);
         aE.download = ((backupScope === 'all' && cameFromOperator) ? 'גיבוי_כל_הבניינים' : 'גיבוי_' + (b ? b.name : '')) + '.json';
-        document.body.appendChild(aE); aE.click(); document.body.removeChild(aE);
+        document.body.appendChild(aE);
+        aE.click();
+        document.body.removeChild(aE);
         setBackupMsg('הגיבוי נשמר בהצלחה.');
-      };
-      const importJSON = (file) => {
-        if (!file) return;
+    };
+    const importJSON = (file) => {
+        if (!file)
+            return;
         const reader = new FileReader();
         reader.onload = (ev) => {
-          try {
-            const parsed = JSON.parse(ev.target.result);
-            const arr = Array.isArray(parsed) ? parsed : [parsed];
-            if (!arr.length || !arr[0].apartments) { setBackupMsg('הקובץ אינו גיבוי תקין.'); return; }
-            if (!cameFromOperator && b) {
-              const src = arr[0];
-              updateBuilding(currentBuildingId, bb => ensureAccounts([{ ...src, id: bb.id, name: bb.name, committeeCode: bb.committeeCode, residentCode: bb.residentCode }])[0]);
-              setBackupMsg('השחזור הושלם — הנתונים נטענו לבניין שלך (' + (src.apartments ? src.apartments.length : 0) + ' דירות).');
-            } else {
-              setBuildings(prev => {
-                const map = new Map(prev.map(x => [x.id, x]));
-                arr.forEach(x => map.set(x.id, x));
-                return ensureAccounts(Array.from(map.values()));
-              });
-              setBackupMsg('השחזור הושלם (' + arr.length + ' בניינים שוחזרו).');
+            try {
+                const parsed = JSON.parse(ev.target.result);
+                const arr = Array.isArray(parsed) ? parsed : [parsed];
+                if (!arr.length || !arr[0].apartments) {
+                    setBackupMsg('הקובץ אינו גיבוי תקין.');
+                    return;
+                }
+                if (!cameFromOperator && b) {
+                    const src = arr[0];
+                    updateBuilding(currentBuildingId, bb => ensureAccounts([{ ...src, id: bb.id, name: bb.name, committeeCode: bb.committeeCode, residentCode: bb.residentCode }])[0]);
+                    setBackupMsg('השחזור הושלם — הנתונים נטענו לבניין שלך (' + (src.apartments ? src.apartments.length : 0) + ' דירות).');
+                }
+                else {
+                    setBuildings(prev => {
+                        const map = new Map(prev.map(x => [x.id, x]));
+                        arr.forEach(x => map.set(x.id, x));
+                        return ensureAccounts(Array.from(map.values()));
+                    });
+                    setBackupMsg('השחזור הושלם (' + arr.length + ' בניינים שוחזרו).');
+                }
             }
-          } catch (e) { setBackupMsg('שגיאה בקריאת הקובץ.'); }
+            catch (e) {
+                setBackupMsg('שגיאה בקריאת הקובץ.');
+            }
         };
         reader.readAsText(file);
-      };
-      const exportExcel = () => {
-        if (!window.XLSX) { setBackupMsg('רכיב האקסל לא נטען — נסה שוב עם חיבור אינטרנט.'); return; }
+    };
+    const exportExcel = () => {
+        if (!window.XLSX) {
+            setBackupMsg('רכיב האקסל לא נטען — נסה שוב עם חיבור אינטרנט.');
+            return;
+        }
         const list = backupList();
         const wb = XLSX.utils.book_new();
         wb.Workbook = { Views: [{ RTL: true }] };
@@ -427,9 +705,16 @@
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aRows), 'דירות');
         const pRows = [['בניין', 'דירה', ...MONTHS_FULL, 'סה"כ שנתי']];
         list.forEach(bd => bd.apartments.forEach(a => {
-          const row = [bd.name, a.number]; let tot = 0;
-          for (let i = 0; i < 12; i++) { const v = a.payments[mKey(i)]; row.push(v != null ? v : ''); if (v != null) tot += v; }
-          row.push(tot); pRows.push(row);
+            const row = [bd.name, a.number];
+            let tot = 0;
+            for (let i = 0; i < 12; i++) {
+                const v = a.payments[mKey(i)];
+                row.push(v != null ? v : '');
+                if (v != null)
+                    tot += v;
+            }
+            row.push(tot);
+            pRows.push(row);
         }));
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pRows), 'תשלומים');
         const tRows = [['בניין', 'כותרת', 'סטטוס', 'דווח בתאריך', 'טופל בתאריך', 'גלוי לדיירים', 'דווח ע"י']];
@@ -441,54 +726,59 @@
         const fname = (backupScope === 'all' && cameFromOperator) ? 'ועד_בית_כל_הבניינים' : ('ועד_בית_' + (b ? b.name : ''));
         XLSX.writeFile(wb, fname + '.xlsx');
         setBackupMsg('קובץ האקסל הורד בהצלחה.');
-      };
-      const b = buildings.find(x => x.id === currentBuildingId) || null;
-      const maintenance = b ? (b.maintenance || []) : [];
-      const recurring = b ? (b.recurring || []) : [];
-      const special = b ? (b.special || null) : null;
-      const savedReports = b ? (b.reports || []) : [];
-      const setReports = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, reports: typeof u === 'function' ? u(bb.reports || []) : u }));
-      const planAmount = (b && b.plan === 'annual') ? Number(billing.annualFee || 0) : Number(billing.monthlyFee || 0);
-      const planUnit = (b && b.plan === 'annual') ? 'לשנה' : 'לחודש';
-      const setPlan = (p) => updateBuilding(currentBuildingId, bb => ({ ...bb, plan: p }));
-      const trialInfo = (bld) => {
-        if (!bld || !bld.trialStart || !bld.trialDays) return null;
-        const start = new Date(bld.trialStart); const now = new Date();
+    };
+    const b = buildings.find(x => x.id === currentBuildingId) || null;
+    const maintenance = b ? (b.maintenance || []) : [];
+    const recurring = b ? (b.recurring || []) : [];
+    const special = b ? (b.special || null) : null;
+    const savedReports = b ? (b.reports || []) : [];
+    const setReports = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, reports: typeof u === 'function' ? u(bb.reports || []) : u }));
+    const planAmount = (b && b.plan === 'annual') ? Number(billing.annualFee || 0) : Number(billing.monthlyFee || 0);
+    const planUnit = (b && b.plan === 'annual') ? 'לשנה' : 'לחודש';
+    const setPlan = (p) => updateBuilding(currentBuildingId, bb => ({ ...bb, plan: p }));
+    const trialInfo = (bld) => {
+        if (!bld || !bld.trialStart || !bld.trialDays)
+            return null;
+        const start = new Date(bld.trialStart);
+        const now = new Date();
         const elapsed = Math.floor((now - start) / 86400000);
         const remaining = Number(bld.trialDays) - elapsed;
         return { remaining, active: remaining > 0, total: Number(bld.trialDays) };
-      };
-      const startTrial = (id, days) => updateBuilding(id, bb => ({ ...bb, trialStart: new Date().toISOString().split('T')[0], trialDays: Number(days) || Number(billing.trialDays) || 0 }));
-      const maintCats = b ? (b.maintCats && b.maintCats.length ? b.maintCats : MAINT_CATS) : MAINT_CATS;
-      const catColor = (k) => { const c = maintCats.find(x => x.key === k); return c ? c.color : '#94a3b8'; };
-      const catLabel = (k) => { const c = maintCats.find(x => x.key === k); return c ? c.label : 'אחר'; };
-      const curMonthPrefix = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
-      const thisMonthTasks = maintenance.filter(m => (m.date || '').startsWith(curMonthPrefix)).sort((a, b2) => a.date.localeCompare(b2.date));
-      const apartments = b ? b.apartments : [];
-      const tickets = b ? b.tickets : [];
-      const expenses = b ? b.expenses : [];
-      const quarterlyBalances = b ? b.quarterlyBalances : [];
-      const announcements = b ? b.announcements : [];
-      const visibility = b ? b.visibility : { faults: true, finance: false, expenses: false };
-      const setApartments = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: typeof u === 'function' ? u(bb.apartments) : u }));
-      const setTickets = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, tickets: typeof u === 'function' ? u(bb.tickets) : u }));
-      const setExpenses = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, expenses: typeof u === 'function' ? u(bb.expenses) : u }));
-      const setQuarterlyBalances = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, quarterlyBalances: typeof u === 'function' ? u(bb.quarterlyBalances) : u }));
-      const setAnnouncements = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, announcements: typeof u === 'function' ? u(bb.announcements) : u }));
-      const setVisibility = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, visibility: typeof u === 'function' ? u(bb.visibility) : u }));
-
-      const selectedApt = apartments.find(a => a.id === selectedId) || null;
-      const meApt = (b && residentSession) ? b.apartments.find(a => a.residents.some(r => r.username === residentSession)) : null;
-      const me = meApt ? meApt.residents.find(r => r.username === residentSession) : null;
-
-      const CUR_MONTH_NUM = Number(CURRENT_MONTH.split('-')[1]);
-      const aptDebt = (a) => {
-        if (a.exempt) return 0;
+    };
+    const startTrial = (id, days) => updateBuilding(id, bb => ({ ...bb, trialStart: new Date().toISOString().split('T')[0], trialDays: Number(days) || Number(billing.trialDays) || 0 }));
+    const maintCats = b ? (b.maintCats && b.maintCats.length ? b.maintCats : MAINT_CATS) : MAINT_CATS;
+    const catColor = (k) => { const c = maintCats.find(x => x.key === k); return c ? c.color : '#94a3b8'; };
+    const catLabel = (k) => { const c = maintCats.find(x => x.key === k); return c ? c.label : 'אחר'; };
+    const curMonthPrefix = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+    const thisMonthTasks = maintenance.filter(m => (m.date || '').startsWith(curMonthPrefix)).sort((a, b2) => a.date.localeCompare(b2.date));
+    const apartments = b ? b.apartments : [];
+    const tickets = b ? b.tickets : [];
+    const expenses = b ? b.expenses : [];
+    const quarterlyBalances = b ? b.quarterlyBalances : [];
+    const announcements = b ? b.announcements : [];
+    const visibility = b ? b.visibility : { faults: true, finance: false, expenses: false };
+    const setApartments = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: typeof u === 'function' ? u(bb.apartments) : u }));
+    const setTickets = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, tickets: typeof u === 'function' ? u(bb.tickets) : u }));
+    const setExpenses = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, expenses: typeof u === 'function' ? u(bb.expenses) : u }));
+    const setQuarterlyBalances = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, quarterlyBalances: typeof u === 'function' ? u(bb.quarterlyBalances) : u }));
+    const setAnnouncements = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, announcements: typeof u === 'function' ? u(bb.announcements) : u }));
+    const setVisibility = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, visibility: typeof u === 'function' ? u(bb.visibility) : u }));
+    const selectedApt = apartments.find(a => a.id === selectedId) || null;
+    const meApt = (b && residentSession) ? b.apartments.find(a => a.residents.some(r => r.username === residentSession)) : null;
+    const me = meApt ? meApt.residents.find(r => r.username === residentSession) : null;
+    const CUR_MONTH_NUM = Number(CURRENT_MONTH.split('-')[1]);
+    const aptDebt = (a) => {
+        if (a.exempt)
+            return 0;
         let unpaid = 0;
-        for (let m = 1; m <= CUR_MONTH_NUM; m++) { const key = YEAR + '-' + String(m).padStart(2, '0'); if (a.payments[key] == null) unpaid++; }
+        for (let m = 1; m <= CUR_MONTH_NUM; m++) {
+            const key = YEAR + '-' + String(m).padStart(2, '0');
+            if (a.payments[key] == null)
+                unpaid++;
+        }
         return unpaid * (a.monthlyFee || 0);
-      };
-      const computeStats = (bld) => {
+    };
+    const computeStats = (bld) => {
         const payable = bld.apartments.filter(a => !a.exempt);
         const total = payable.length;
         const paid = payable.filter(a => a.payments[CURRENT_MONTH] != null).length;
@@ -499,195 +789,255 @@
         const totalDebts = payable.reduce((s, a) => s + aptDebt(a), 0);
         const totalExpenses = bld.expenses.reduce((s, e) => s + e.amount, 0);
         return { collectionRate, paid, total, resolvedTickets, pendingTickets, totalTickets, totalDebts, totalExpenses };
-      };
-      const statistics = b ? computeStats(b) : { collectionRate: 0, paid: 0, total: 0, resolvedTickets: 0, pendingTickets: 0, totalTickets: 0, totalDebts: 0, totalExpenses: 0 };
-
-      const enterBuilding = (id, r, fromOp) => {
-        setCurrentBuildingId(id); setRole(r);
+    };
+    const statistics = b ? computeStats(b) : { collectionRate: 0, paid: 0, total: 0, resolvedTickets: 0, pendingTickets: 0, totalTickets: 0, totalDebts: 0, totalExpenses: 0 };
+    const enterBuilding = (id, r, fromOp) => {
+        setCurrentBuildingId(id);
+        setRole(r);
         setActiveTab(r === 'committee' ? 'dashboard' : 'updates');
-        setCameFromOperator(!!fromOp); setScreen('app'); setSelectedId(null);
-        setCode(''); setCodeError(false); setLoginMode(null);
-      };
-      const tryResidentLogin = () => {
+        setCameFromOperator(!!fromOp);
+        setScreen('app');
+        setSelectedId(null);
+        setCode('');
+        setCodeError(false);
+        setLoginMode(null);
+    };
+    const tryResidentLogin = () => {
         const u = loginUser.trim();
         let found = null;
-        for (const bb of buildings) for (const a of bb.apartments) for (const r of a.residents) {
-          if (r.username === u && r.password === loginPass) found = { bid: bb.id, r };
+        for (const bb of buildings)
+            for (const a of bb.apartments)
+                for (const r of a.residents) {
+                    if (r.username === u && r.password === loginPass)
+                        found = { bid: bb.id, r };
+                }
+        if (!found) {
+            setLoginError(true);
+            return;
         }
-        if (!found) { setLoginError(true); return; }
-        setCurrentBuildingId(found.bid); setRole('resident'); setResidentSession(found.r.username);
-        saveRem({ b: found.bid, u: found.r.username });
-        setCameFromOperator(false); setSelectedId(null); setActiveTab('updates');
-        setLoginUser(''); setLoginPass(''); setLoginError(false); setLoginMode(null);
-        setScreen(found.r.mustChange ? 'changePw' : 'app');
-      };
-      const doChangePassword = () => {
-        if (!newPw1 || newPw1.length < 4) { setPwError('סיסמה חייבת להכיל לפחות 4 תווים'); return; }
-        if (newPw1 !== newPw2) { setPwError('הסיסמאות אינן תואמות'); return; }
-        updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: bb.apartments.map(a => ({ ...a, residents: a.residents.map(r => r.username === residentSession ? { ...r, password: newPw1, mustChange: false } : r) })) }));
-        setNewPw1(''); setNewPw2(''); setPwError(''); setScreen('app');
-      };
-      const resetResidentPassword = (aptId, idx) => updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: bb.apartments.map(a => a.id === aptId ? ({ ...a, residents: a.residents.map((r, i) => i === idx ? { ...r, password: genPassword(), mustChange: true } : r) }) : a) }));
-      const tryCommittee = () => {
-        const match = buildings.find(x => x.committeeCode === code.trim());
-        if (match) enterBuilding(match.id, 'committee', false); else setCodeError(true);
-      };
-      const tryOperator = () => {
-        if (code.trim() === operatorCode) { setScreen('operator'); setCode(''); setCodeError(false); setLoginMode(null); } else setCodeError(true);
-      };
-      const exit = () => {
+        setCurrentBuildingId(found.bid);
+        setRole('resident');
+        setResidentSession(found.r.username);
+        setCameFromOperator(false);
         setSelectedId(null);
-        if (role === 'resident') { safeDel(); setResidentSession(null); }
-        if (cameFromOperator) { setScreen('operator'); setRole(null); setCurrentBuildingId(null); setCameFromOperator(false); }
-        else { setScreen('login'); setRole(null); setCurrentBuildingId(null); setLoginMode(null); setCode(''); setCodeError(false); }
-      };
-      const operatorLogout = () => { setScreen('login'); setRole(null); setCurrentBuildingId(null); setLoginMode(null); setCode(''); setCodeError(false); };
-      const addBuilding = () => {
-        if (!newBuilding.name || !newBuilding.committeeCode) return;
+        setActiveTab('updates');
+        setLoginUser('');
+        setLoginPass('');
+        setLoginError(false);
+        setLoginMode(null);
+        setScreen(found.r.mustChange ? 'changePw' : 'app');
+    };
+    const doChangePassword = () => {
+        if (!newPw1 || newPw1.length < 4) {
+            setPwError('סיסמה חייבת להכיל לפחות 4 תווים');
+            return;
+        }
+        if (newPw1 !== newPw2) {
+            setPwError('הסיסמאות אינן תואמות');
+            return;
+        }
+        updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: bb.apartments.map(a => ({ ...a, residents: a.residents.map(r => r.username === residentSession ? { ...r, password: newPw1, mustChange: false } : r) })) }));
+        setNewPw1('');
+        setNewPw2('');
+        setPwError('');
+        setScreen('app');
+    };
+    const resetResidentPassword = (aptId, idx) => updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: bb.apartments.map(a => a.id === aptId ? ({ ...a, residents: a.residents.map((r, i) => i === idx ? { ...r, password: genPassword(), mustChange: true } : r) }) : a) }));
+    const exit = () => {
+        setSelectedId(null);
+        setScreen('login');
+        setRole(null);
+        setCurrentBuildingId(null);
+        setLoginMode(null);
+        setCode('');
+        setCodeError(false);
+        if (role === 'resident') {
+            setResidentSession(null);
+        }
+        else if (FB_READY && fbAuth) {
+            setAccessState('idle');
+            fbAuth.signOut().catch(() => { });
+        } // יציאת ועד = התנתקות מ-Google
+    };
+    const operatorLogout = () => setScreen('login');
+    const addBuilding = () => {
+        if (!newBuilding.name || !newBuilding.committeeCode)
+            return;
         setBuildings([...buildings, { id: Date.now(), name: newBuilding.name, address: newBuilding.address, committeeCode: newBuilding.committeeCode, residentCode: newBuilding.residentCode || newBuilding.committeeCode, plan: null, trialStart: new Date().toISOString().split('T')[0], trialDays: 14, adsEnabled: false, apartments: [], tickets: [], expenses: [], quarterlyBalances: [], announcements: [], visibility: { faults: true, finance: false, expenses: false } }]);
         setNewBuilding({ name: '', address: '', committeeCode: '', residentCode: '' });
-      };
-      const registerCommittee = () => {
-        if (!reg.name.trim() || !reg.committeeCode.trim()) { setRegError('נא למלא שם בניין וקוד ועד'); return; }
-        if (buildings.some(x => x.committeeCode === reg.committeeCode.trim())) { setRegError('קוד הוועד כבר בשימוש — בחר/י קוד אחר'); return; }
+    };
+    const registerCommittee = () => {
+        if (!reg.name.trim() || !reg.committeeCode.trim()) {
+            setRegError('נא למלא שם בניין וקוד ועד');
+            return;
+        }
+        if (buildings.some(x => x.committeeCode === reg.committeeCode.trim())) {
+            setRegError('קוד הוועד כבר בשימוש — בחר/י קוד אחר');
+            return;
+        }
         const id = Date.now();
         const nb = ensureAccounts([{ id, name: reg.name.trim(), address: reg.address.trim(), committeeCode: reg.committeeCode.trim(), residentCode: (reg.residentCode.trim() || reg.committeeCode.trim()), plan: null, trialStart: new Date().toISOString().split('T')[0], trialDays: 14, adsEnabled: false, apartments: [], tickets: [], expenses: [], quarterlyBalances: [], announcements: [], maintenance: [], visibility: { faults: true, finance: false, expenses: false }, contactName: reg.contactName.trim(), contactPhone: reg.contactPhone.trim() }])[0];
         setBuildings(prev => [...prev, nb]);
         setReg({ name: '', address: '', committeeCode: '', residentCode: '', contactName: '', contactPhone: '' });
         setRegError('');
         enterBuilding(id, 'committee', false);
-      };
-      const openAnnouncement = (a) => {
+    };
+    const openAnnouncement = (a) => {
         setOpenedAnn(a);
-        if (!readAnns.includes(a.id)) { const nx = [...readAnns, a.id]; setReadAnns(nx); saveRead(nx); }
-      };
-      const closeAnnouncement = () => setOpenedAnn(null);
-      const removeBuilding = (id) => setBuildings(buildings.filter(x => x.id !== id));
-      const openEditBuilding = (bld) => setEditBuilding({ id: bld.id, name: bld.name, address: bld.address || '', committeeCode: bld.committeeCode, residentCode: bld.residentCode || '' });
-      const saveEditBuilding = () => {
-        if (!editBuilding || !editBuilding.name || !editBuilding.committeeCode) return;
+        if (!readAnns.includes(a.id)) {
+            const nx = [...readAnns, a.id];
+            setReadAnns(nx);
+            saveRead(nx);
+        }
+    };
+    const closeAnnouncement = () => setOpenedAnn(null);
+    const removeBuilding = (id) => setBuildings(buildings.filter(x => x.id !== id));
+    const openEditBuilding = (bld) => setEditBuilding({ id: bld.id, name: bld.name, address: bld.address || '', committeeCode: bld.committeeCode, residentCode: bld.residentCode || '' });
+    const saveEditBuilding = () => {
+        if (!editBuilding || !editBuilding.name || !editBuilding.committeeCode)
+            return;
         updateBuilding(editBuilding.id, bb => ({ ...bb, name: editBuilding.name, address: editBuilding.address, committeeCode: editBuilding.committeeCode, residentCode: editBuilding.residentCode || editBuilding.committeeCode }));
         setEditBuilding(null);
-      };
-      const handleResidentReport = () => {
-        if (!newRTicket.trim()) return;
+    };
+    const handleResidentReport = () => {
+        if (!newRTicket.trim())
+            return;
         const reporter = me ? (me.name + ' · דירה ' + meApt.number) : 'דייר';
         const tid = Date.now();
         const pend = !online;
         setTickets([...tickets, { id: tid, title: newRTicket.trim(), status: 'בטיפול', createdDate: new Date().toISOString().split('T')[0], resolvedDate: null, resolvedHours: null, public: true, reportedBy: 'resident', reportedByName: reporter, pendingSync: pend }]);
-        if (pend) setQueue(prev => [...prev, { id: tid, ticketId: tid, buildingId: currentBuildingId, title: newRTicket.trim(), status: 'pending', ts: new Date().toISOString() }]);
+        if (pend)
+            setQueue(prev => [...prev, { id: tid, ticketId: tid, buildingId: currentBuildingId, title: newRTicket.trim(), status: 'pending', ts: new Date().toISOString() }]);
         setNewRTicket('');
-      };
-      const toggleBuildingField = (id, field) => updateBuilding(id, bb => ({ ...bb, [field]: field === 'plan' ? (bb.plan === 'paid' ? 'free' : 'paid') : !bb[field] }));
-
-      const updateApt = (id, updater) => setApartments(prev => prev.map(a => a.id === id ? (typeof updater === 'function' ? updater(a) : { ...a, ...updater }) : a));
-      const applyBulkFee = () => {
+    };
+    const toggleBuildingField = (id, field) => updateBuilding(id, bb => ({ ...bb, [field]: field === 'plan' ? (bb.plan === 'paid' ? 'free' : 'paid') : !bb[field] }));
+    const updateApt = (id, updater) => setApartments(prev => prev.map(a => a.id === id ? (typeof updater === 'function' ? updater(a) : { ...a, ...updater }) : a));
+    const applyBulkFee = () => {
         const v = Number(bulkFee);
-        if (!bulkFee || isNaN(v) || v < 0) { setBulkFeeMsg('נא להזין סכום תקין'); return; }
+        if (!bulkFee || isNaN(v) || v < 0) {
+            setBulkFeeMsg('נא להזין סכום תקין');
+            return;
+        }
         setApartments(prev => prev.map(a => ({ ...a, monthlyFee: v })));
         setBulkFeeMsg('דמי הוועד עודכנו ל-₪' + v + ' עבור כל הדירות (' + apartments.length + ').');
         setBulkFee('');
-      };
-      const setSpecial = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, special: typeof u === 'function' ? u(bb.special) : u }));
-      const createSpecial = () => {
-        if (!spTitle.trim() || !spAmount || Number(spAmount) <= 0) return;
+    };
+    const setSpecial = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, special: typeof u === 'function' ? u(bb.special) : u }));
+    const createSpecial = () => {
+        if (!spTitle.trim() || !spAmount || Number(spAmount) <= 0)
+            return;
         setSpecial({ title: spTitle.trim(), amount: Number(spAmount), dueDate: spDue || '', paid: {} });
-        setSpTitle(''); setSpAmount(''); setSpDue('');
-      };
-      const toggleSpecialPaid = (aptId) => setSpecial(sp => sp ? { ...sp, paid: { ...sp.paid, [aptId]: !sp.paid[aptId] } } : sp);
-      const endSpecial = () => { setSpecial(null); setConfirmEndSpecial(false); };
-      const specialWaLink = (apt) => {
+        setSpTitle('');
+        setSpAmount('');
+        setSpDue('');
+    };
+    const toggleSpecialPaid = (aptId) => setSpecial(sp => sp ? { ...sp, paid: { ...sp.paid, [aptId]: !sp.paid[aptId] } } : sp);
+    const endSpecial = () => { setSpecial(null); setConfirmEndSpecial(false); };
+    const specialWaLink = (apt) => {
         const r = apt.residents.find(x => x.phone);
         const phone = ((r && r.phone) || '').replace(/[^0-9]/g, '').replace(/^0/, '972');
         const msg = 'שלום, גבייה מיוחדת של ועד הבית' + (b ? ' ' + b.name : '') + ':\n' + (special ? special.title : '') + ' — ' + (special ? special.amount : '') + ' ש"ח לדירה ' + apt.number + '.' + (special && special.dueDate ? '\nעד לתאריך: ' + special.dueDate : '') + '\nנא לתאם תשלום עם הוועד. תודה!';
         return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg);
-      };
-      const togglePaidCard = (apt) => {
-        if (apt.payments[CURRENT_MONTH] == null) setConfirmPay(apt);
-        else updateApt(apt.id, a => { const p = { ...a.payments }; delete p[CURRENT_MONTH]; return { ...a, payments: p }; });
-      };
-      const confirmMarkPaid = () => {
-        if (!confirmPay) return;
+    };
+    const togglePaidCard = (apt) => {
+        if (apt.payments[CURRENT_MONTH] == null)
+            setConfirmPay(apt);
+        else
+            updateApt(apt.id, a => { const p = { ...a.payments }; delete p[CURRENT_MONTH]; return { ...a, payments: p }; });
+    };
+    const confirmMarkPaid = () => {
+        if (!confirmPay)
+            return;
         updateApt(confirmPay.id, a => ({ ...a, payments: { ...a.payments, [CURRENT_MONTH]: a.monthlyFee }, debt: 0 }));
         setConfirmPay(null);
-      };
-      const toggleMonth = (id, key) => updateApt(id, a => {
+    };
+    const toggleMonth = (id, key) => updateApt(id, a => {
         const p = { ...a.payments };
-        if (p[key] != null) delete p[key]; else p[key] = a.monthlyFee;
+        if (p[key] != null)
+            delete p[key];
+        else
+            p[key] = a.monthlyFee;
         const patch = { ...a, payments: p };
-        if (key === CURRENT_MONTH && p[key] != null) patch.debt = 0;
+        if (key === CURRENT_MONTH && p[key] != null)
+            patch.debt = 0;
         return patch;
-      });
-      const addResident = (id) => updateApt(id, a => {
+    });
+    const addResident = (id) => updateApt(id, a => {
         const taken = new Set(a.residents.map(r => r.username));
         return { ...a, residents: [...a.residents, { name: '', phone: '', role: 'שוכר', username: genUsername('דייר', a.number, taken), password: genPassword(), mustChange: true }] };
-      });
-      const updateResident = (id, idx, patch) => updateApt(id, a => ({ ...a, residents: a.residents.map((r, i) => i === idx ? { ...r, ...patch } : r) }));
-      const removeResident = (id, idx) => updateApt(id, a => ({ ...a, residents: a.residents.filter((_, i) => i !== idx) }));
-      const removeApt = (id) => { setApartments(prev => prev.filter(a => a.id !== id)); setConfirmDeleteApt(null); if (selectedId === id) setSelectedId(null); };
-
-      const handleAddApt = () => {
-        if (!newApt.number || !newApt.name) return;
+    });
+    const updateResident = (id, idx, patch) => updateApt(id, a => ({ ...a, residents: a.residents.map((r, i) => i === idx ? { ...r, ...patch } : r) }));
+    const removeResident = (id, idx) => updateApt(id, a => ({ ...a, residents: a.residents.filter((_, i) => i !== idx) }));
+    const removeApt = (id) => { setApartments(prev => prev.filter(a => a.id !== id)); setConfirmDeleteApt(null); if (selectedId === id)
+        setSelectedId(null); };
+    const handleAddApt = () => {
+        if (!newApt.number || !newApt.name)
+            return;
         setApartments([...apartments, { id: Date.now(), number: Number(newApt.number), floor: '', parking: '', notes: '', monthlyFee: 150, residents: [{ name: newApt.name, phone: '', role: 'בעלים' }], payments: {}, debt: 0 }]);
         setNewApt({ number: '', name: '' });
-      };
-      const handleAddTicket = () => {
-        if (!newTicket.title) return;
+    };
+    const handleAddTicket = () => {
+        if (!newTicket.title)
+            return;
         setTickets([...tickets, { id: Date.now(), title: newTicket.title, status: 'בטיפול', createdDate: new Date().toISOString().split('T')[0], resolvedDate: null, resolvedHours: null, public: true }]);
         setNewTicket({ title: '' });
-      };
-      const handleResolveTicket = (id) => setTickets(tickets.map(t => t.id === id ? { ...t, status: 'טופל', resolvedDate: new Date().toISOString().split('T')[0], resolvedHours: 4 } : t));
-      const reopenTicket = (id) => setTickets(tickets.map(t => t.id === id ? { ...t, status: 'בטיפול', resolvedDate: null, resolvedHours: null } : t));
-      const toggleTicketPublic = (id) => setTickets(tickets.map(t => t.id === id ? { ...t, public: !t.public } : t));
-      const startEditTicket = (tk) => { setEditTicketId(tk.id); setEditTicketTitle(tk.title); };
-      const saveEditTicket = () => { if (!editTicketTitle.trim()) return; setTickets(tickets.map(tk => tk.id === editTicketId ? { ...tk, title: editTicketTitle.trim() } : tk)); setEditTicketId(null); setEditTicketTitle(''); };
-      const removeTicket = (id) => { setTickets(tickets.filter(tk => tk.id !== id)); setConfirmDeleteTicket(null); };
-      const addTicketStep = (ticketId, title, note) => {
+    };
+    const handleResolveTicket = (id) => setTickets(tickets.map(t => t.id === id ? { ...t, status: 'טופל', resolvedDate: new Date().toISOString().split('T')[0], resolvedHours: 4 } : t));
+    const reopenTicket = (id) => setTickets(tickets.map(t => t.id === id ? { ...t, status: 'בטיפול', resolvedDate: null, resolvedHours: null } : t));
+    const toggleTicketPublic = (id) => setTickets(tickets.map(t => t.id === id ? { ...t, public: !t.public } : t));
+    const startEditTicket = (tk) => { setEditTicketId(tk.id); setEditTicketTitle(tk.title); };
+    const saveEditTicket = () => { if (!editTicketTitle.trim())
+        return; setTickets(tickets.map(tk => tk.id === editTicketId ? { ...tk, title: editTicketTitle.trim() } : tk)); setEditTicketId(null); setEditTicketTitle(''); };
+    const removeTicket = (id) => { setTickets(tickets.filter(tk => tk.id !== id)); setConfirmDeleteTicket(null); };
+    const addTicketStep = (ticketId, title, note) => {
         const today = newStepDate || new Date().toISOString().split('T')[0];
         const step = { id: Date.now(), title, note: note || '', date: today };
         const isDone = title === 'הושלם';
         setTickets(tickets.map(tk => tk.id === ticketId ? { ...tk, steps: [...(tk.steps || []), step], ...(isDone ? { status: 'טופל', resolvedDate: today, resolvedHours: tk.resolvedHours || 4 } : {}) } : tk));
         setNewStepText('');
-      };
-      const removeTicketStep = (ticketId, stepId) => setTickets(tickets.map(tk => tk.id === ticketId ? { ...tk, steps: (tk.steps || []).filter(s => s.id !== stepId) } : tk));
-      const markTicketSeen = (tk) => { const nx = { ...readTickets, [tk.id]: (tk.steps || []).length }; setReadTickets(nx); saveReadTkt(nx); };
-      const ticketHasNew = (tk) => (tk.steps || []).length > (readTickets[tk.id] || 0);
-      const handleAddExpense = () => {
-        if (!newExpense.description || !newExpense.amount) return;
+    };
+    const removeTicketStep = (ticketId, stepId) => setTickets(tickets.map(tk => tk.id === ticketId ? { ...tk, steps: (tk.steps || []).filter(s => s.id !== stepId) } : tk));
+    const markTicketSeen = (tk) => { const nx = { ...readTickets, [tk.id]: (tk.steps || []).length }; setReadTickets(nx); saveReadTkt(nx); };
+    const ticketHasNew = (tk) => (tk.steps || []).length > (readTickets[tk.id] || 0);
+    const handleAddExpense = () => {
+        if (!newExpense.description || !newExpense.amount)
+            return;
         setExpenses([...expenses, { id: Date.now(), description: newExpense.description, amount: Number(newExpense.amount), date: new Date().toISOString().split('T')[0], category: newExpense.category || 'כללי', type: newExpense.type || 'קבוע', payMethod: newExpense.payMethod || 'ה.בנקאית', notes: newExpense.notes || '', invoiceName: newExpense.invoiceName || 'חשבונית_ידנית.pdf' }]);
         setNewExpense({ description: '', amount: '', category: '', type: 'קבוע', payMethod: 'ה.בנקאית', notes: '', invoiceName: '' });
-      };
-      const handleAddBalance = () => {
-        if (!newBalance.balance) return;
+    };
+    const handleAddBalance = () => {
+        if (!newBalance.balance)
+            return;
         setQuarterlyBalances(prev => { const rest = prev.filter(x => x.quarter !== newBalance.quarter); return [...rest, { quarter: newBalance.quarter, balance: Number(newBalance.balance) }]; });
         setBalanceUpdated(true);
         setTimeout(() => setBalanceUpdated(false), 3000);
-      };
-      const addAnnouncement = () => {
-        if (!newAnn.title) return;
+    };
+    const addAnnouncement = () => {
+        if (!newAnn.title)
+            return;
         setAnnouncements([{ id: Date.now(), title: newAnn.title, body: newAnn.body, date: new Date().toISOString().split('T')[0] }, ...announcements]);
         setNewAnn({ title: '', body: '' });
-      };
-      const removeAnnouncement = (id) => setAnnouncements(announcements.filter(a => a.id !== id));
-      const toggleVisibility = (key) => setVisibility(v => ({ ...v, [key]: !v[key] }));
-
-      const quarterMonthKeys = (q) => {
+    };
+    const removeAnnouncement = (id) => setAnnouncements(announcements.filter(a => a.id !== id));
+    const toggleVisibility = (key) => setVisibility(v => ({ ...v, [key]: !v[key] }));
+    const quarterMonthKeys = (q) => {
         const parts = (q || 'Q1-2026').split('-');
         const qi = Number(parts[0].replace('Q', '')) || 1;
         const yy = parts[1] || YEAR;
         const start = (qi - 1) * 3 + 1;
         return [0, 1, 2].map(i => yy + '-' + String(start + i).padStart(2, '0'));
-      };
-      const QUARTER_ORDER = ['Q1-2026', 'Q2-2026', 'Q3-2026', 'Q4-2026'];
-      const quarterIsFuture = (q) => quarterMonthKeys(q)[0] > CURRENT_MONTH;
-      const saveReportSnapshot = () => {
+    };
+    const QUARTER_ORDER = ['Q1-2026', 'Q2-2026', 'Q3-2026', 'Q4-2026'];
+    const quarterIsFuture = (q) => quarterMonthKeys(q)[0] > CURRENT_MONTH;
+    const saveReportSnapshot = () => {
         const qd = buildQuarterData();
         const snap = { quarter: newBalance.quarter, date: new Date().toISOString().split('T')[0], opening: qd.opening, collected: qd.collected, totalExp: qd.totalExp, spCollected: qd.spCollected, spPaidCount: qd.spPaidCount, totalDebt: qd.totalDebt, debtorsCount: qd.debtorsQ.length, computed: qd.computed };
         setReports(prev => { const rest = (prev || []).filter(r => r.quarter !== newBalance.quarter); return [...rest, snap]; });
-      };
-      const shareFinance = () => { setVisibility(v => ({ ...v, finance: true })); saveReportSnapshot(); };
-      const buildQuarterData = () => {
-        const bal = quarterlyBalances[quarterlyBalances.length - 1]?.balance ?? 0;
+    };
+    const shareFinance = () => { setVisibility(v => ({ ...v, finance: true })); saveReportSnapshot(); };
+    const buildQuarterData = () => {
+        var _a, _b, _c, _d;
+        const bal = (_b = (_a = quarterlyBalances[quarterlyBalances.length - 1]) === null || _a === void 0 ? void 0 : _a.balance) !== null && _b !== void 0 ? _b : 0;
         const keys = quarterMonthKeys(newBalance.quarter);
         const inQ = (d) => keys.includes((d || '').slice(0, 7));
         const qExpenses = expenses.filter(e => inQ(e.date));
@@ -697,11 +1047,15 @@
         const qEnd = keys[keys.length - 1];
         const cutoff = qEnd < CURRENT_MONTH ? qEnd : CURRENT_MONTH;
         const endM = Number(cutoff.split('-')[1]);
-        const cumulativeUnpaid = (a) => { const arr = []; for (let m = 1; m <= endM; m++) { const key = YEAR + '-' + String(m).padStart(2, '0'); if (a.payments[key] == null) arr.push(key); } return arr; };
+        const cumulativeUnpaid = (a) => { const arr = []; for (let m = 1; m <= endM; m++) {
+            const key = YEAR + '-' + String(m).padStart(2, '0');
+            if (a.payments[key] == null)
+                arr.push(key);
+        } return arr; };
         const debtorsQ = payable.map(a => ({ a, months: cumulativeUnpaid(a) })).filter(o => o.months.length > 0);
         const totalDebt = debtorsQ.reduce((s, o) => s + o.months.length * (o.a.monthlyFee || 0), 0);
         const qi = QUARTER_ORDER.indexOf(newBalance.quarter);
-        const opening = qi > 0 ? (quarterlyBalances.find(x => x.quarter === QUARTER_ORDER[qi - 1])?.balance ?? 0) : 0;
+        const opening = qi > 0 ? ((_d = (_c = quarterlyBalances.find(x => x.quarter === QUARTER_ORDER[qi - 1])) === null || _c === void 0 ? void 0 : _c.balance) !== null && _d !== void 0 ? _d : 0) : 0;
         const computed = opening + collected - totalExp;
         const spPaidCount = special ? apartments.filter(a => special.paid[a.id]).length : 0;
         const spCollected = special ? spPaidCount * special.amount : 0;
@@ -712,408 +1066,344 @@
         const groups = {};
         sorted.forEach(e => { const k = (e.date || '').slice(0, 7); (groups[k] = groups[k] || []).push(e); });
         return { bal, totalExp, collected, debtorsQ, totalDebt, groups, opening, computed: computedWithSpecial, actual, spCollected, spPaidCount, spTitle: special ? special.title : '' };
-      };
-      const downloadQuarterlyReport = () => {
+    };
+    const downloadQuarterlyReport = () => {
         const { totalExp, collected, debtorsQ, totalDebt, groups, opening, computed, spCollected, spPaidCount } = buildQuarterData();
         const today = new Date().toLocaleDateString('he-IL');
         const nf = (n) => '\u20aa' + Number(n || 0).toLocaleString('he-IL');
         let rows = '';
         Object.keys(groups).sort().forEach(mk => {
-          let sub = 0;
-          groups[mk].forEach(e => { sub += e.amount; rows += '<tr><td>' + (e.date || '') + '</td><td>' + (e.type || '') + '</td><td class="r">' + (e.description || '') + '</td><td class="num">' + nf(e.amount) + '</td><td>' + (e.payMethod || '') + '</td><td class="r">' + (e.notes || '') + '</td></tr>'; });
-          const p = mk.split('-'); const mname = (MONTHS_FULL[Number(p[1]) - 1] || mk) + ' ' + p[0];
-          rows += '<tr class="sub"><td colspan="3">סה"כ ' + mname + '</td><td class="num">' + nf(sub) + '</td><td colspan="2"></td></tr>';
+            let sub = 0;
+            groups[mk].forEach(e => { sub += e.amount; rows += '<tr><td>' + (e.date || '') + '</td><td>' + (e.type || '') + '</td><td class="r">' + (e.description || '') + '</td><td class="num">' + nf(e.amount) + '</td><td>' + (e.payMethod || '') + '</td><td class="r">' + (e.notes || '') + '</td></tr>'; });
+            const p = mk.split('-');
+            const mname = (MONTHS_FULL[Number(p[1]) - 1] || mk) + ' ' + p[0];
+            rows += '<tr class="sub"><td colspan="3">סה"כ ' + mname + '</td><td class="num">' + nf(sub) + '</td><td colspan="2"></td></tr>';
         });
-        if (!rows) rows = '<tr><td colspan="6" style="text-align:center;color:#94a3b8">אין הוצאות ברבעון זה</td></tr>';
+        if (!rows)
+            rows = '<tr><td colspan="6" style="text-align:center;color:#94a3b8">אין הוצאות ברבעון זה</td></tr>';
         const debtRows = debtorsQ.length ? debtorsQ.map(o => '<tr><td>דירה ' + o.a.number + '</td><td class="r">' + o.a.residents.map(r => r.name).join(', ') + '</td><td class="num">' + nf(o.months.length * (o.a.monthlyFee || 0)) + '</td></tr>').join('') : '<tr><td colspan="3" style="text-align:center;color:#94a3b8">כל הדיירים שילמו ברבעון זה</td></tr>';
         const html = '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>דוח רבעוני - ' + (b ? b.name : '') + '</title><style>'
-          + 'body{font-family:-apple-system,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;background:#f1f5f9;margin:0;padding:20px;color:#1e293b}'
-          + '.wrap{max-width:840px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;box-shadow:0 4px 24px rgba(15,23,42,.08)}'
-          + 'h1{font-size:20px;margin:0 0 2px;text-align:center}.sub{text-align:center;color:#64748b;font-size:13px;margin-bottom:18px}'
-          + 'table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:22px}'
-          + 'th{background:#1e293b;color:#fff;padding:9px 8px;text-align:center;font-weight:600}'
-          + 'td{padding:8px;border-bottom:1px solid #eef2f7;text-align:center}td.r{text-align:right}td.num{font-weight:700;direction:ltr}'
-          + 'tr.sub td{background:#fef9c3;font-weight:700}'
-          + 'h2{font-size:15px;margin:18px 0 8px;border-right:4px solid #6366f1;padding-right:8px}'
-          + '.sumtbl td{font-size:14px}.sumtbl td.k{text-align:right;color:#475569}.sumtbl td.v{text-align:left;font-weight:700;direction:ltr}'
-          + '.hl td{background:#fef08a;font-weight:700}.note{margin-top:16px;font-size:12px;color:#94a3b8;text-align:center;line-height:1.6}'
-          + '@media print{body{background:#fff;padding:0}.wrap{box-shadow:none;border-radius:0}}'
-          + '</style></head><body><div class="wrap">'
-          + '<h1>דוח הוצאות וועד בית ' + (b ? b.name : '') + '</h1><div class="sub">' + newBalance.quarter + ' · הופק בתאריך ' + today + '</div>'
-          + '<table><thead><tr><th>תאריך</th><th>סוג</th><th>פירוט</th><th>סכום</th><th>אמצעי תשלום</th><th>הערות</th></tr></thead><tbody>' + rows
-          + '<tr class="sub" style="background:#1e293b"><td colspan="3" style="color:#fff">סה"כ הוצאות ברבעון</td><td class="num" style="color:#fff">' + nf(totalExp) + '</td><td colspan="2"></td></tr></tbody></table>'
-          + '<h2>סיכום כספי</h2><table class="sumtbl">'
-          + '<tr><td class="k">יתרת פתיחה (מרבעון קודם)</td><td class="v">' + nf(opening) + '</td></tr>'
-          + '<tr class="hl"><td class="k">סך גבייה שהתקבלה ברבעון</td><td class="v">+' + nf(collected) + '</td></tr>'
-          + '<tr><td class="k">פחות הוצאות</td><td class="v">-' + nf(totalExp) + '</td></tr>'
-          + (spCollected > 0 ? '<tr><td class="k">גבייה מיוחדת שנגבתה (' + spPaidCount + ' דיירים)</td><td class="v">+' + nf(spCollected) + '</td></tr>' : '')
-          + '<tr class="hl"><td class="k">יתרה מחושבת בבנק</td><td class="v">' + nf(computed) + '</td></tr>'
-          + '<tr><td class="k">חוב שלא שולם (מצטבר · ' + debtorsQ.length + ' דיירים)</td><td class="v">-' + nf(totalDebt) + '</td></tr>'
-          + '</table>'
-          + '<h2>פירוט חייבים</h2><table><thead><tr><th>דירה</th><th>שם</th><th>סכום חוב</th></tr></thead><tbody>' + debtRows + '</tbody></table>'
-          + '<div class="note">הופק אוטומטית במערכת ניהול ועד הבית · ' + (b ? b.name : '') + '</div>'
-          + '</div></body></html>';
+            + 'body{font-family:-apple-system,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;background:#f1f5f9;margin:0;padding:20px;color:#1e293b}'
+            + '.wrap{max-width:840px;margin:0 auto;background:#fff;border-radius:16px;padding:24px;box-shadow:0 4px 24px rgba(15,23,42,.08)}'
+            + 'h1{font-size:20px;margin:0 0 2px;text-align:center}.sub{text-align:center;color:#64748b;font-size:13px;margin-bottom:18px}'
+            + 'table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:22px}'
+            + 'th{background:#1e293b;color:#fff;padding:9px 8px;text-align:center;font-weight:600}'
+            + 'td{padding:8px;border-bottom:1px solid #eef2f7;text-align:center}td.r{text-align:right}td.num{font-weight:700;direction:ltr}'
+            + 'tr.sub td{background:#fef9c3;font-weight:700}'
+            + 'h2{font-size:15px;margin:18px 0 8px;border-right:4px solid #6366f1;padding-right:8px}'
+            + '.sumtbl td{font-size:14px}.sumtbl td.k{text-align:right;color:#475569}.sumtbl td.v{text-align:left;font-weight:700;direction:ltr}'
+            + '.hl td{background:#fef08a;font-weight:700}.note{margin-top:16px;font-size:12px;color:#94a3b8;text-align:center;line-height:1.6}'
+            + '@media print{body{background:#fff;padding:0}.wrap{box-shadow:none;border-radius:0}}'
+            + '</style></head><body><div class="wrap">'
+            + '<h1>דוח הוצאות וועד בית ' + (b ? b.name : '') + '</h1><div class="sub">' + newBalance.quarter + ' · הופק בתאריך ' + today + '</div>'
+            + '<table><thead><tr><th>תאריך</th><th>סוג</th><th>פירוט</th><th>סכום</th><th>אמצעי תשלום</th><th>הערות</th></tr></thead><tbody>' + rows
+            + '<tr class="sub" style="background:#1e293b"><td colspan="3" style="color:#fff">סה"כ הוצאות ברבעון</td><td class="num" style="color:#fff">' + nf(totalExp) + '</td><td colspan="2"></td></tr></tbody></table>'
+            + '<h2>סיכום כספי</h2><table class="sumtbl">'
+            + '<tr><td class="k">יתרת פתיחה (מרבעון קודם)</td><td class="v">' + nf(opening) + '</td></tr>'
+            + '<tr class="hl"><td class="k">סך גבייה שהתקבלה ברבעון</td><td class="v">+' + nf(collected) + '</td></tr>'
+            + '<tr><td class="k">פחות הוצאות</td><td class="v">-' + nf(totalExp) + '</td></tr>'
+            + (spCollected > 0 ? '<tr><td class="k">גבייה מיוחדת שנגבתה (' + spPaidCount + ' דיירים)</td><td class="v">+' + nf(spCollected) + '</td></tr>' : '')
+            + '<tr class="hl"><td class="k">יתרה מחושבת בבנק</td><td class="v">' + nf(computed) + '</td></tr>'
+            + '<tr><td class="k">חוב שלא שולם (מצטבר · ' + debtorsQ.length + ' דיירים)</td><td class="v">-' + nf(totalDebt) + '</td></tr>'
+            + '</table>'
+            + '<h2>פירוט חייבים</h2><table><thead><tr><th>דירה</th><th>שם</th><th>סכום חוב</th></tr></thead><tbody>' + debtRows + '</tbody></table>'
+            + '<div class="note">הופק אוטומטית במערכת ניהול ועד הבית · ' + (b ? b.name : '') + '</div>'
+            + '</div></body></html>';
         const el = document.createElement('a');
         el.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
         el.download = 'דוח_רבעוני_' + (b ? b.name : '') + '_' + newBalance.quarter + '.html';
-        document.body.appendChild(el); el.click(); document.body.removeChild(el);
+        document.body.appendChild(el);
+        el.click();
+        document.body.removeChild(el);
         setReportMsg('הדוח להדפסה הורד. ניתן לפתוח ולהדפיס / לשמור כ-PDF.');
-      };
-      const downloadQuarterlyExcel = () => {
-        if (!window.XLSX) { setReportMsg('רכיב האקסל לא נטען — נסה שוב עם חיבור אינטרנט.'); return; }
+    };
+    const downloadQuarterlyExcel = () => {
+        if (!window.XLSX) {
+            setReportMsg('רכיב האקסל לא נטען — נסה שוב עם חיבור אינטרנט.');
+            return;
+        }
         const { totalExp, collected, debtorsQ, totalDebt, groups, opening, computed, spCollected, spPaidCount } = buildQuarterData();
         const aoa = [['דוח הוצאות וועד בית ' + (b ? b.name : '') + ' · ' + newBalance.quarter], [], ['תאריך', 'סוג', 'פירוט', 'סכום', 'אמצעי תשלום', 'הערות']];
         Object.keys(groups).sort().forEach(mk => {
-          let sub = 0;
-          groups[mk].forEach(e => { sub += e.amount; aoa.push([e.date || '', e.type || '', e.description || '', e.amount, e.payMethod || '', e.notes || '']); });
-          const p = mk.split('-'); aoa.push(['', '', 'סה"כ ' + (MONTHS_FULL[Number(p[1]) - 1] || mk) + ' ' + p[0], sub, '', '']);
+            let sub = 0;
+            groups[mk].forEach(e => { sub += e.amount; aoa.push([e.date || '', e.type || '', e.description || '', e.amount, e.payMethod || '', e.notes || '']); });
+            const p = mk.split('-');
+            aoa.push(['', '', 'סה"כ ' + (MONTHS_FULL[Number(p[1]) - 1] || mk) + ' ' + p[0], sub, '', '']);
         });
         aoa.push(['', '', 'סה"כ הוצאות ברבעון', totalExp, '', '']);
         aoa.push([], ['סיכום כספי']);
         aoa.push(['יתרת פתיחה (מרבעון קודם)', opening]);
         aoa.push(['סך גבייה שהתקבלה ברבעון', collected]);
         aoa.push(['פחות הוצאות', -totalExp]);
-        if (spCollected > 0) aoa.push(['גבייה מיוחדת שנגבתה (' + spPaidCount + ' דיירים)', spCollected]);
+        if (spCollected > 0)
+            aoa.push(['גבייה מיוחדת שנגבתה (' + spPaidCount + ' דיירים)', spCollected]);
         aoa.push(['יתרה מחושבת בבנק', computed]);
         aoa.push(['חוב שלא שולם (מצטבר · ' + debtorsQ.length + ' דיירים)', -totalDebt]);
         aoa.push([], ['פירוט חייבים'], ['דירה', 'שם', 'סכום חוב']);
         debtorsQ.forEach(o => aoa.push([o.a.number, o.a.residents.map(r => r.name).join(', '), o.months.length * (o.a.monthlyFee || 0)]));
-        const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+        const wb = XLSX.utils.book_new();
+        wb.Workbook = { Views: [{ RTL: true }] };
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'דוח רבעוני');
         XLSX.writeFile(wb, 'דוח_רבעוני_' + (b ? b.name : '') + '_' + newBalance.quarter + '.xlsx');
         setReportMsg('קובץ האקסל של הדוח הורד בהצלחה.');
-      };
-
-      const inputBase = "w-full px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition";
-      const cardBase = "bg-white rounded-2xl ring-1 ring-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.04)]";
-      const yearPaidTotal = (apt) => Object.keys(apt.payments).filter(k => k.startsWith(YEAR)).reduce((s, k) => s + apt.payments[k], 0);
-      const receiptData = (apt) => {
+    };
+    const inputBase = "w-full px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition";
+    const cardBase = "bg-white rounded-2xl ring-1 ring-slate-100 shadow-[0_2px_12px_rgba(15,23,42,0.04)]";
+    const yearPaidTotal = (apt) => Object.keys(apt.payments).filter(k => k.startsWith(YEAR)).reduce((s, k) => s + apt.payments[k], 0);
+    const receiptData = (apt) => {
         const months = Object.keys(apt.payments).filter(k => k.startsWith(YEAR)).sort();
         const total = months.reduce((s, k) => s + apt.payments[k], 0);
         const mnames = months.map(k => MONTHS_FULL[Number(k.split('-')[1]) - 1]);
         const name = (apt.residents[0] && apt.residents[0].name) || 'דייר';
         return { months, total, mnames, name };
-      };
-      const receiptText = (apt) => {
+    };
+    const receiptText = (apt) => {
         const d = receiptData(apt);
         return 'אישור תשלום · ' + (b ? b.name : 'ועד הבית') + '\n\nשלום ' + d.name + ',\nהתקבל תשלום עבור דירה ' + apt.number + '.\nחודשים ששולמו (' + YEAR + '): ' + d.mnames.join(', ') + '\nסה"כ: ' + d.total + ' ש"ח\n\nתודה, ועד הבית · ' + (b ? b.name : '');
-      };
-      const sendReceiptWA = (apt) => {
+    };
+    const sendReceiptWA = (apt) => {
         receiptImage(apt);
         const r = apt.residents.find(x => x.phone);
         const phone = ((r && r.phone) || '').replace(/[^0-9]/g, '').replace(/^0/, '972');
         setTimeout(() => { window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(receiptText(apt)), '_blank'); }, 700);
-      };
-      const downloadReceipt = (apt) => {
+    };
+    const downloadReceipt = (apt) => {
         const d = receiptData(apt);
         const today = new Date().toLocaleDateString('he-IL');
         const rows = d.months.map(k => '<tr><td>' + MONTHS_FULL[Number(k.split('-')[1]) - 1] + ' ' + YEAR + '</td><td class="num">\u20aa' + Number(apt.payments[k]).toLocaleString() + '</td></tr>').join('');
         const html = '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>אישור תשלום</title><style>'
-          + 'body{font-family:-apple-system,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;background:#f1f5f9;margin:0;padding:24px;color:#1e293b}'
-          + '.wrap{max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 4px 24px rgba(15,23,42,.08)}'
-          + '.hd{text-align:center;border-bottom:2px solid #eef2f7;padding-bottom:16px;margin-bottom:16px}'
-          + '.hd h1{font-size:20px;margin:0 0 4px;color:#4f46e5}.hd p{margin:0;color:#64748b;font-size:13px}'
-          + '.meta{font-size:14px;line-height:2}.meta b{color:#0f172a}'
-          + 'table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}'
-          + 'th{background:#4f46e5;color:#fff;padding:8px;text-align:right}th.num,td.num{text-align:left;direction:ltr}'
-          + 'td{padding:8px;border-bottom:1px solid #eef2f7}tr.tot td{font-weight:700;background:#eef2ff}'
-          + '.foot{text-align:center;color:#94a3b8;font-size:12px;margin-top:18px;line-height:1.7}'
-          + '@media print{body{background:#fff;padding:0}.wrap{box-shadow:none}}'
-          + '</style></head><body><div class="wrap">'
-          + '<div class="hd"><h1>אישור תשלום</h1><p>ועד בית ' + (b ? b.name : '') + '</p></div>'
-          + '<div class="meta">לכבוד: <b>' + d.name + '</b><br>דירה: <b>' + apt.number + '</b><br>תאריך הפקה: <b>' + today + '</b></div>'
-          + '<table><thead><tr><th>חודש</th><th class="num">סכום</th></tr></thead><tbody>' + rows
-          + '<tr class="tot"><td>סה"כ שולם (' + YEAR + ')</td><td class="num">\u20aa' + d.total.toLocaleString() + '</td></tr></tbody></table>'
-          + '<div class="foot">מסמך זה מהווה אישור על קבלת התשלומים המפורטים.<br>ועד הבית · ' + (b ? b.name : '') + '</div>'
-          + '</div></body></html>';
+            + 'body{font-family:-apple-system,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;background:#f1f5f9;margin:0;padding:24px;color:#1e293b}'
+            + '.wrap{max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 4px 24px rgba(15,23,42,.08)}'
+            + '.hd{text-align:center;border-bottom:2px solid #eef2f7;padding-bottom:16px;margin-bottom:16px}'
+            + '.hd h1{font-size:20px;margin:0 0 4px;color:#4f46e5}.hd p{margin:0;color:#64748b;font-size:13px}'
+            + '.meta{font-size:14px;line-height:2}.meta b{color:#0f172a}'
+            + 'table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}'
+            + 'th{background:#4f46e5;color:#fff;padding:8px;text-align:right}th.num,td.num{text-align:left;direction:ltr}'
+            + 'td{padding:8px;border-bottom:1px solid #eef2f7}tr.tot td{font-weight:700;background:#eef2ff}'
+            + '.foot{text-align:center;color:#94a3b8;font-size:12px;margin-top:18px;line-height:1.7}'
+            + '@media print{body{background:#fff;padding:0}.wrap{box-shadow:none}}'
+            + '</style></head><body><div class="wrap">'
+            + '<div class="hd"><h1>אישור תשלום</h1><p>ועד בית ' + (b ? b.name : '') + '</p></div>'
+            + '<div class="meta">לכבוד: <b>' + d.name + '</b><br>דירה: <b>' + apt.number + '</b><br>תאריך הפקה: <b>' + today + '</b></div>'
+            + '<table><thead><tr><th>חודש</th><th class="num">סכום</th></tr></thead><tbody>' + rows
+            + '<tr class="tot"><td>סה"כ שולם (' + YEAR + ')</td><td class="num">\u20aa' + d.total.toLocaleString() + '</td></tr></tbody></table>'
+            + '<div class="foot">מסמך זה מהווה אישור על קבלת התשלומים המפורטים.<br>ועד הבית · ' + (b ? b.name : '') + '</div>'
+            + '</div></body></html>';
         const el = document.createElement('a');
         el.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
         el.download = 'אישור_תשלום_דירה_' + apt.number + '.html';
-        document.body.appendChild(el); el.click(); document.body.removeChild(el);
-      };
-      const receiptImage = (apt) => {
+        document.body.appendChild(el);
+        el.click();
+        document.body.removeChild(el);
+    };
+    const receiptImage = (apt) => {
         const d = receiptData(apt);
         const today = new Date().toLocaleDateString('he-IL');
         const W = 820, pad = 52, lineH = 46;
         const H = 360 + d.months.length * lineH + 170;
-        const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        const cv = document.createElement('canvas');
+        cv.width = W;
+        cv.height = H;
         const ctx = cv.getContext('2d');
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = '#4f46e5'; ctx.fillRect(0, 0, W, 150);
-        ctx.direction = 'rtl'; ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 42px Arial'; ctx.fillText('אישור תשלום', W / 2, 74);
-        ctx.font = '22px Arial'; ctx.fillStyle = '#c7d2fe'; ctx.fillText('ועד בית ' + (b ? b.name : ''), W / 2, 114);
-        const rx = W - pad; let y = 218;
-        ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = '24px Arial';
-        ctx.fillText('לכבוד: ' + d.name, rx, y); y += lineH;
-        ctx.fillText('דירה: ' + apt.number, rx, y); y += lineH;
-        ctx.fillText('תאריך הפקה: ' + today, rx, y); y += lineH + 6;
-        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); y += 42;
-        ctx.fillStyle = '#4f46e5'; ctx.font = 'bold 24px Arial'; ctx.fillText('חודשים ששולמו (' + YEAR + '):', rx, y); y += lineH;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#4f46e5';
+        ctx.fillRect(0, 0, W, 150);
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 42px Arial';
+        ctx.fillText('אישור תשלום', W / 2, 74);
+        ctx.font = '22px Arial';
+        ctx.fillStyle = '#c7d2fe';
+        ctx.fillText('ועד בית ' + (b ? b.name : ''), W / 2, 114);
+        const rx = W - pad;
+        let y = 218;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '24px Arial';
+        ctx.fillText('לכבוד: ' + d.name, rx, y);
+        y += lineH;
+        ctx.fillText('דירה: ' + apt.number, rx, y);
+        y += lineH;
+        ctx.fillText('תאריך הפקה: ' + today, rx, y);
+        y += lineH + 6;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pad, y);
+        ctx.lineTo(W - pad, y);
+        ctx.stroke();
+        y += 42;
+        ctx.fillStyle = '#4f46e5';
+        ctx.font = 'bold 24px Arial';
+        ctx.fillText('חודשים ששולמו (' + YEAR + '):', rx, y);
+        y += lineH;
         ctx.font = '22px Arial';
         d.months.forEach(k => {
-          ctx.fillStyle = '#334155'; ctx.textAlign = 'right';
-          ctx.fillText(MONTHS_FULL[Number(k.split('-')[1]) - 1] + ' ' + YEAR, rx, y);
-          ctx.textAlign = 'left'; ctx.fillText('\u20aa' + apt.payments[k], pad, y); y += lineH;
+            ctx.fillStyle = '#334155';
+            ctx.textAlign = 'right';
+            ctx.fillText(MONTHS_FULL[Number(k.split('-')[1]) - 1] + ' ' + YEAR, rx, y);
+            ctx.textAlign = 'left';
+            ctx.fillText('\u20aa' + apt.payments[k], pad, y);
+            y += lineH;
         });
         y += 6;
-        ctx.fillStyle = '#eef2ff'; ctx.fillRect(pad, y - 34, W - 2 * pad, 60);
-        ctx.fillStyle = '#4f46e5'; ctx.font = 'bold 26px Arial';
-        ctx.textAlign = 'right'; ctx.fillText('סה"כ שולם', rx - 8, y + 6);
-        ctx.textAlign = 'left'; ctx.fillText('\u20aa' + d.total.toLocaleString(), pad + 16, y + 6); y += 92;
-        ctx.textAlign = 'center'; ctx.fillStyle = '#94a3b8'; ctx.font = '17px Arial';
+        ctx.fillStyle = '#eef2ff';
+        ctx.fillRect(pad, y - 34, W - 2 * pad, 60);
+        ctx.fillStyle = '#4f46e5';
+        ctx.font = 'bold 26px Arial';
+        ctx.textAlign = 'right';
+        ctx.fillText('סה"כ שולם', rx - 8, y + 6);
+        ctx.textAlign = 'left';
+        ctx.fillText('\u20aa' + d.total.toLocaleString(), pad + 16, y + 6);
+        y += 92;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '17px Arial';
         ctx.fillText('מסמך זה מהווה אישור על קבלת התשלומים המפורטים · ועד הבית', W / 2, H - 44);
         const el = document.createElement('a');
         el.href = cv.toDataURL('image/png');
         el.download = 'אישור_תשלום_דירה_' + apt.number + '.png';
-        document.body.appendChild(el); el.click(); document.body.removeChild(el);
-      };
-
-      // ===== מסך כניסה =====
-      if (screen === 'login') {
-        return (
-          <div className="bm-root min-h-screen bg-gradient-to-b from-indigo-600 to-blue-700 flex items-center justify-center p-5" dir="rtl">
-            <div className="w-full max-w-sm">
-              <div className="text-center text-white mb-6">
-                <div className="w-16 h-16 rounded-3xl bg-white/15 backdrop-blur flex items-center justify-center mx-auto"><Building2 className="w-9 h-9 text-amber-300" /></div>
-                <h1 className="text-2xl font-bold mt-3">ניהול ועד בית חכם</h1>
-                <p className="text-indigo-100/80 text-sm mt-1">בחר/י כיצד להיכנס למערכת</p>
-              </div>
-              <div className="bg-white rounded-3xl p-4 space-y-3 shadow-2xl">
-                {loginMode === null && (
-                  <React.Fragment>
-                    <button onClick={() => setLoginMode('resident')} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right">
-                      <div className="w-11 h-11 rounded-2xl bg-blue-50 flex items-center justify-center flex-shrink-0"><UserRound className="w-6 h-6 text-blue-600" /></div>
-                      <div className="min-w-0"><p className="font-bold text-slate-800">דייר/ת בניין</p><p className="text-xs text-slate-500">צפייה בעדכונים, תקלות וסיכום כספי</p></div>
-                    </button>
-                    <button onClick={() => { setLoginMode('committee'); setCode(''); setCodeError(false); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right">
-                      <div className="w-11 h-11 rounded-2xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><ShieldCheck className="w-6 h-6 text-indigo-600" /></div>
-                      <div className="min-w-0"><p className="font-bold text-slate-800">ועד הבית</p><p className="text-xs text-slate-500">כניסה עם קוד הבניין</p></div>
-                    </button>
-                    <button onClick={() => { setLoginMode('operator'); setCode(''); setCodeError(false); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right">
-                      <div className="w-11 h-11 rounded-2xl bg-amber-50 flex items-center justify-center flex-shrink-0"><LayoutGrid className="w-6 h-6 text-amber-600" /></div>
-                      <div className="min-w-0"><p className="font-bold text-slate-800">מנהל המערכת</p><p className="text-xs text-slate-500">ניהול כל הבניינים (בעל העסק)</p></div>
-                    </button>
-                    <div className="pt-2 mt-1 border-t border-slate-100">
-                      <button onClick={() => { setLoginMode('register'); setRegError(''); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-emerald-50 ring-1 ring-emerald-100 hover:bg-emerald-100 active:scale-[0.98] transition text-right">
-                        <div className="w-11 h-11 rounded-2xl bg-white flex items-center justify-center flex-shrink-0"><Plus className="w-6 h-6 text-emerald-600" /></div>
-                        <div className="min-w-0"><p className="font-bold text-slate-800">הרשמת ועד חדש</p><p className="text-xs text-slate-500">פתח/י בניין חדש בעצמך</p></div>
-                      </button>
-                    </div>
-                  </React.Fragment>
-                )}
-                {loginMode === 'register' && (
-                  <div className="p-1 space-y-2.5">
-                    <div className="flex items-center gap-2 text-slate-700 font-semibold text-sm"><Building2 className="w-4 h-4 text-emerald-600" /> הרשמת ועד חדש</div>
-                    <input placeholder="שם / כתובת הבניין *" value={reg.name} onChange={(e) => { setReg({ ...reg, name: e.target.value }); setRegError(''); }} className={inputBase} />
-                    <input placeholder="עיר" value={reg.address} onChange={(e) => setReg({ ...reg, address: e.target.value })} className={inputBase} />
-                    <input placeholder="שם איש קשר (יו&quot;ר הוועד)" value={reg.contactName} onChange={(e) => setReg({ ...reg, contactName: e.target.value })} className={inputBase} />
-                    <input placeholder="טלפון איש קשר" inputMode="tel" value={reg.contactPhone} onChange={(e) => setReg({ ...reg, contactPhone: e.target.value })} className={inputBase} />
-                    <input placeholder="קוד כניסה לוועד *" value={reg.committeeCode} onChange={(e) => { setReg({ ...reg, committeeCode: e.target.value }); setRegError(''); }} className={inputBase} />
-                    <input placeholder="קוד כניסה לדיירים (ברירת מחדל: כמו קוד הוועד)" value={reg.residentCode} onChange={(e) => setReg({ ...reg, residentCode: e.target.value })} className={inputBase} />
-                    {regError && <p className="text-xs text-rose-500 text-center">{regError}</p>}
-                    <div className="flex gap-2">
-                      <button onClick={() => { setLoginMode(null); setRegError(''); }} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">חזרה</button>
-                      <button onClick={registerCommittee} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition">צור בניין והתחל</button>
-                    </div>
-                    <p className="text-[11px] text-slate-400 text-center leading-relaxed">הבניין נשמר במכשיר זה בלבד (דמו). לרישום מרכזי, מניעת כפילויות וגבייה — נדרש שרת.</p>
-                  </div>
-                )}
-                {loginMode === 'resident' && (
-                  <div className="p-1 space-y-2.5">
-                    <div className="flex items-center gap-2 text-slate-700 font-semibold text-sm"><UserRound className="w-4 h-4 text-blue-600" /> כניסת דייר — שם משתמש וסיסמה</div>
-                    <input type="text" autoFocus value={loginUser} placeholder="שם משתמש"
-                      onChange={(e) => { setLoginUser(e.target.value); setLoginError(false); }}
-                      className={`w-full px-3.5 py-2.5 text-base bg-white border rounded-xl text-left focus:outline-none focus:ring-2 ${loginError ? 'border-rose-300 focus:ring-rose-400' : 'border-slate-200 focus:ring-indigo-400'}`} />
-                    <input type="password" value={loginPass} placeholder="סיסמה"
-                      onChange={(e) => { setLoginPass(e.target.value); setLoginError(false); }}
-                      onKeyDown={(e) => e.key === 'Enter' && tryResidentLogin()}
-                      className={`w-full px-3.5 py-2.5 text-base bg-white border rounded-xl text-left focus:outline-none focus:ring-2 ${loginError ? 'border-rose-300 focus:ring-rose-400' : 'border-slate-200 focus:ring-indigo-400'}`} />
-                    {loginError && <p className="text-xs text-rose-500 text-center">שם משתמש או סיסמה שגויים</p>}
-                    <div className="flex gap-2">
-                      <button onClick={() => { setLoginMode(null); setLoginUser(''); setLoginPass(''); setLoginError(false); }} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">חזרה</button>
-                      <button onClick={tryResidentLogin} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition">כניסה</button>
-                    </div>
-                  </div>
-                )}
-                {(loginMode === 'committee' || loginMode === 'operator') && (
-                  <div className="p-1 space-y-2.5">
-                    <div className="flex items-center gap-2 text-slate-700 font-semibold text-sm"><Lock className="w-4 h-4 text-indigo-600" /> {loginMode === 'committee' ? 'כניסת ועד — קוד הבניין' : 'כניסת מנהל מערכת — קוד'}</div>
-                    <input type="password" inputMode="numeric" autoFocus value={code} placeholder="קוד גישה"
-                      onChange={(e) => { setCode(e.target.value); setCodeError(false); }}
-                      onKeyDown={(e) => e.key === 'Enter' && (loginMode === 'committee' ? tryCommittee() : tryOperator())}
-                      className={`bm-num w-full px-3.5 py-2.5 text-base text-center bg-white border rounded-xl focus:outline-none focus:ring-2 ${codeError ? 'border-rose-300 focus:ring-rose-400' : 'border-slate-200 focus:ring-indigo-400'}`} />
-                    {codeError && <p className="text-xs text-rose-500 text-center">קוד שגוי, נסה/י שוב</p>}
-                    <div className="flex gap-2">
-                      <button onClick={() => { setLoginMode(null); setCode(''); setCodeError(false); }} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">חזרה</button>
-                      <button onClick={loginMode === 'committee' ? tryCommittee : tryOperator} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition">כניסה</button>
-                    </div>
-                  </div>
-                )}
-              </div>
-              <p className="text-center text-indigo-100/70 text-xs mt-5">נתוני הדגמה — מתאפסים ברענון הדף</p>
-            </div>
-          </div>
-        );
-      }
-
-      if (screen === 'changePw') {
-        return (
-          <div className="bm-root min-h-screen bg-gradient-to-b from-indigo-600 to-blue-700 flex items-center justify-center p-5" dir="rtl">
-            <div className="w-full max-w-sm">
-              <div className="text-center text-white mb-6">
-                <div className="w-16 h-16 rounded-3xl bg-white/15 backdrop-blur flex items-center justify-center mx-auto"><Lock className="w-8 h-8 text-amber-300" /></div>
-                <h1 className="text-xl font-bold mt-3">בחירת סיסמה חדשה</h1>
-                <p className="text-indigo-100/80 text-sm mt-1">נכנסת עם סיסמה זמנית — בחר/י סיסמה אישית</p>
-              </div>
-              <div className="bg-white rounded-3xl p-4 space-y-2.5 shadow-2xl">
-                <input type="password" autoFocus value={newPw1} placeholder="סיסמה חדשה" onChange={(e) => { setNewPw1(e.target.value); setPwError(''); }} className="w-full px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                <input type="password" value={newPw2} placeholder="אימות סיסמה" onChange={(e) => { setNewPw2(e.target.value); setPwError(''); }} onKeyDown={(e) => e.key === 'Enter' && doChangePassword()} className="w-full px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                {pwError && <p className="text-xs text-rose-500 text-center">{pwError}</p>}
-                <button onClick={doChangePassword} className="w-full py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition">שמור והמשך</button>
-              </div>
-            </div>
-          </div>
-        );
-      }
-
-      if (screen === 'operator') {
-        return (
-          <div className="bm-root min-h-screen text-slate-800 bg-gradient-to-b from-slate-50 to-slate-100 overflow-x-hidden" dir="rtl">
-            <header className="bm-header-safe bg-gradient-to-l from-slate-800 to-slate-900 text-white shadow-lg px-4 pb-4 sticky top-0 z-10">
-              <div className="max-w-5xl mx-auto flex justify-between items-center gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center flex-shrink-0"><LayoutGrid className="w-6 h-6 text-amber-300" /></div>
-                  <div className="min-w-0"><h1 className="text-lg sm:text-xl font-bold truncate">מסך מנהל המערכת</h1><p className="text-[11px] text-slate-300">{buildings.length} בניינים פעילים</p></div>
-                </div>
-                <button onClick={operatorLogout} className="bg-white/15 px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs hover:bg-white/25 active:scale-95 transition"><LogOut className="w-3.5 h-3.5" /> יציאה</button>
-              </div>
-            </header>
-            <div className="max-w-5xl mx-auto p-4 space-y-5">
-              <div className={cardBase + " p-4 space-y-3"}>
-                <p className="text-sm font-semibold text-slate-600">הוספת בניין חדש</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input placeholder="שם / כתובת הבניין" value={newBuilding.name} onChange={(e) => setNewBuilding({ ...newBuilding, name: e.target.value })} className={inputBase} />
-                  <input placeholder="עיר" value={newBuilding.address} onChange={(e) => setNewBuilding({ ...newBuilding, address: e.target.value })} className={inputBase} />
-                  <input placeholder="קוד כניסה לוועד" value={newBuilding.committeeCode} onChange={(e) => setNewBuilding({ ...newBuilding, committeeCode: e.target.value })} className={inputBase} />
-                  <input placeholder="קוד כניסה לדיירים" value={newBuilding.residentCode} onChange={(e) => setNewBuilding({ ...newBuilding, residentCode: e.target.value })} className={inputBase} />
-                  <button onClick={addBuilding} className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> הוסף בניין</button>
-                </div>
-                <button onClick={resetData} className="text-xs text-slate-400 hover:text-rose-500 transition">אפס לנתוני דמו (מוחק שמירה מקומית)</button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {buildings.map(bld => {
-                  const s = computeStats(bld);
-                  return (
-                    <div key={bld.id} className={cardBase + " p-4 space-y-3"}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2"><h3 className="font-bold text-slate-800 truncate">{bld.name}</h3>{(() => { const ti = trialInfo(bld); if (ti && ti.active) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">בניסיון</span>; if (bld.billingPaid) return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">פעיל</span>; return <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-600">לא שולם</span>; })()}</div>
-                          <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5"><MapPin className="w-3 h-3" /> {bld.address || '—'} · ועד {bld.committeeCode} · דיירים {bld.residentCode || bld.committeeCode}</p>
-                        </div>
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <button onClick={() => openEditBuilding(bld)} className="text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 p-1.5 rounded-lg transition"><Pencil className="w-4 h-4" /></button>
-                          <button onClick={() => removeBuilding(bld.id)} className="text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition"><Trash2 className="w-4 h-4" /></button>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="bg-slate-50 rounded-xl py-2"><p className="bm-num font-bold text-slate-800">{s.collectionRate}%</p><p className="text-[10px] text-slate-400">גבייה</p></div>
-                        <div className="bg-slate-50 rounded-xl py-2"><p className="bm-num font-bold text-slate-800">{bld.apartments.length}</p><p className="text-[10px] text-slate-400">דירות</p></div>
-                        <div className="bg-slate-50 rounded-xl py-2"><p className="bm-num font-bold text-amber-600">{s.pendingTickets}</p><p className="text-[10px] text-slate-400">תקלות פתוחות</p></div>
-                      </div>
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] font-semibold px-2 py-1 rounded-full bg-indigo-50 text-indigo-600">{bld.plan === 'annual' ? 'מסלול שנתי' : 'מסלול חודשי'}</span>
-                          {(() => { const ti = trialInfo(bld); if (ti && ti.active) return <span className="text-[10px] font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-600">ניסיון: {ti.remaining} ימים</span>; if (ti && !ti.active) return <span className="text-[10px] font-semibold px-2 py-1 rounded-full bg-slate-100 text-slate-500">ניסיון הסתיים</span>; return null; })()}
-                        </div>
-                        <button onClick={() => enterBuilding(bld.id, 'committee', true)} className="bg-indigo-600 text-white px-3.5 py-2 rounded-xl text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center gap-1">כניסה כוועד <ChevronLeft className="w-3.5 h-3.5" /></button>
-                      </div>
-                      <button onClick={() => startTrial(bld.id)} className="text-xs font-medium text-indigo-600 hover:bg-indigo-50 px-2.5 py-1.5 rounded-lg transition self-start">{trialInfo(bld) ? 'אפס תקופת ניסיון' : 'התחל תקופת ניסיון'}{billing.trialDays ? ' (' + billing.trialDays + ' ימים)' : ''}</button>
-                      <div className="flex items-center gap-2 text-xs text-slate-400"><span>פרסומות לדיירים</span><Toggle on={bld.adsEnabled} onClick={() => toggleBuildingField(bld.id, 'adsEnabled')} /><span className="text-[10px]">(יופעל בגרסה הבאה)</span></div>
-                      <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100">
-                        <span className={`font-bold px-2.5 py-1 rounded-full ${bld.billingPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600'}`}>{bld.billingPaid ? '✓ שולם החודש' : '✗ טרם שולם'}</span>
-                        <Toggle on={bld.billingPaid} offColor="bg-rose-400" onClick={() => toggleBuildingField(bld.id, 'billingPaid')} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className={cardBase + " p-4 space-y-3"}>
-                <h3 className="font-semibold text-slate-700 flex items-center gap-2"><Lock className="w-4 h-4 text-indigo-500" /> שינוי קוד כניסת מנהל</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 sm:items-end">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">קוד נוכחי</label>
-                    <input type="password" inputMode="numeric" value={opCur} onChange={(e) => { setOpCur(e.target.value); setOpMsg(''); }} className={inputBase} />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">קוד חדש</label>
-                    <input type="password" inputMode="numeric" value={opNew} onChange={(e) => { setOpNew(e.target.value); setOpMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && changeOperatorCode()} className={inputBase} />
-                  </div>
-                  <button onClick={changeOperatorCode} className="bg-slate-800 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-900 active:scale-95 transition">עדכן קוד</button>
-                </div>
-                {opMsg && <div className={`text-sm px-3.5 py-2.5 rounded-xl ring-1 ${opMsg.includes('בהצלחה') ? 'text-emerald-700 bg-emerald-50 ring-emerald-200' : 'text-rose-600 bg-rose-50 ring-rose-200'}`}>{opMsg}</div>}
-              </div>
-
-              <div className={cardBase + " p-4 space-y-3"}>
-                <h3 className="font-semibold text-slate-700 flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-500" /> פרטי גבייה מהבניינים</h3>
-                <p className="text-xs text-slate-500 leading-relaxed">הפרטים שתזין כאן יוצגו לוועדים במסך התשלום (העברה בנקאית, Bit, PayBox).</p>
-                <div className="bg-indigo-50/60 rounded-2xl ring-1 ring-indigo-100 p-3.5 space-y-2.5">
-                  <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><DollarSign className="w-4 h-4 text-indigo-500" /> תוכניות מנוי ותקופת ניסיון</p>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1">מחיר חודשי (₪)</label><input type="number" inputMode="numeric" placeholder="ללא התחייבות" value={billing.monthlyFee} onChange={(e) => { setBilling({ ...billing, monthlyFee: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1">מחיר שנתי (₪)</label><input type="number" inputMode="numeric" placeholder="משתלם יותר" value={billing.annualFee} onChange={(e) => { setBilling({ ...billing, annualFee: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  </div>
-                  {(() => {
-                    const m = Number(billing.monthlyFee), y = Number(billing.annualFee);
-                    if (!m || !y) return null;
-                    const saving = m * 12 - y;
-                    const pct = Math.round((saving / (m * 12)) * 100);
-                    if (saving > 0) return <div className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-3 py-2"><CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" /> במסלול שנתי הבניין חוסך <span className="bm-num font-bold">₪{saving}</span> בשנה ({pct}% הנחה) מול תשלום חודשי.</div>;
-                    if (saving < 0) return <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-lg px-3 py-2"><AlertCircle className="w-3.5 h-3.5 flex-shrink-0" /> המחיר השנתי כרגע יקר מ-12 תשלומים חודשיים — כדאי שהשנתי יהיה זול יותר כדי לתמרץ.</div>;
-                    return <div className="text-xs text-slate-500 px-1">המחיר השנתי שווה ל-12 תשלומים חודשיים (ללא הנחה).</div>;
-                  })()}
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">תקופת ניסיון (ימים)</label><input type="number" inputMode="numeric" placeholder="לדוגמה: 30" value={billing.trialDays} onChange={(e) => { setBilling({ ...billing, trialDays: e.target.value }); setBillingMsg(''); }} className={inputBase} /><p className="text-[11px] text-slate-400 mt-1">מספר ימים שבהם הבניין מתנסה חינם לפני תחילת החיוב.</p></div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">שם המקבל</label><input value={billing.payee} onChange={(e) => { setBilling({ ...billing, payee: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">בנק</label><input value={billing.bank} onChange={(e) => { setBilling({ ...billing, bank: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">סניף</label><input value={billing.branch} onChange={(e) => { setBilling({ ...billing, branch: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">מספר חשבון</label><input value={billing.account} onChange={(e) => { setBilling({ ...billing, account: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">טלפון ל-Bit</label><input inputMode="tel" value={billing.bitPhone} onChange={(e) => { setBilling({ ...billing, bitPhone: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">טלפון ל-PayBox</label><input inputMode="tel" value={billing.payboxPhone} onChange={(e) => { setBilling({ ...billing, payboxPhone: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                  <div><label className="block text-xs font-medium text-slate-500 mb-1">וואטסאפ לתיאום תשלום</label><input inputMode="tel" placeholder="050-0000000" value={billing.whatsapp} onChange={(e) => { setBilling({ ...billing, whatsapp: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                </div>
-                <button onClick={saveBillingSettings} className="bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-emerald-700 active:scale-95 transition">שמור פרטי גבייה</button>
-                {billingMsg && <div className="text-sm text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-3.5 py-2.5 rounded-xl">{billingMsg}</div>}
-              </div>
-            </div>
-            {editBuilding && (
-              <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-30 p-4" onClick={() => setEditBuilding(null)}>
-                <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-slate-800 text-lg">עריכת בניין</h3>
-                    <button onClick={() => setEditBuilding(null)} className="text-slate-400 hover:text-slate-600 p-1"><X className="w-5 h-5" /></button>
-                  </div>
-                  <div className="space-y-2.5">
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1">שם / כתובת הבניין</label><input value={editBuilding.name} onChange={(e) => setEditBuilding({ ...editBuilding, name: e.target.value })} className={inputBase} /></div>
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1">עיר</label><input value={editBuilding.address} onChange={(e) => setEditBuilding({ ...editBuilding, address: e.target.value })} className={inputBase} /></div>
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1">קוד כניסה לוועד</label><input value={editBuilding.committeeCode} onChange={(e) => setEditBuilding({ ...editBuilding, committeeCode: e.target.value })} className={inputBase} /></div>
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1">קוד כניסה לדיירים</label><input value={editBuilding.residentCode} onChange={(e) => setEditBuilding({ ...editBuilding, residentCode: e.target.value })} className={inputBase} /></div>
-                  </div>
-                  <div className="flex gap-2 justify-end pt-1">
-                    <button onClick={() => setEditBuilding(null)} className="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">ביטול</button>
-                    <button onClick={saveEditBuilding} className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition">שמור</button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      const isCommittee = role === 'committee';
-      const committeeTabs = [
-        { id: 'dashboard', label: 'בקרה', Icon: LayoutDashboard },
-        { id: 'tenants', label: 'גבייה', Icon: Folder },
-     
+        document.body.appendChild(el);
+        el.click();
+        document.body.removeChild(el);
+    };
+    // ===== מסך כניסה =====
+    if (screen === 'login') {
+        return (React.createElement("div", { className: "bm-root min-h-screen bg-gradient-to-b from-indigo-600 to-blue-700 flex items-center justify-center p-5", dir: "rtl" },
+            React.createElement("div", { className: "w-full max-w-sm" },
+                React.createElement("div", { className: "text-center text-white mb-6" },
+                    React.createElement("div", { className: "w-16 h-16 rounded-3xl bg-white/15 backdrop-blur flex items-center justify-center mx-auto" },
+                        React.createElement(Building2, { className: "w-9 h-9 text-amber-300" })),
+                    React.createElement("h1", { className: "text-2xl font-bold mt-3" }, "\u05E0\u05D9\u05D4\u05D5\u05DC \u05D5\u05E2\u05D3 \u05D1\u05D9\u05EA \u05D7\u05DB\u05DD"),
+                    React.createElement("p", { className: "text-indigo-100/80 text-sm mt-1" }, "\u05D1\u05D7\u05E8/\u05D9 \u05DB\u05D9\u05E6\u05D3 \u05DC\u05D4\u05D9\u05DB\u05E0\u05E1 \u05DC\u05DE\u05E2\u05E8\u05DB\u05EA")),
+                React.createElement("div", { className: "bg-white rounded-3xl p-4 space-y-3 shadow-2xl" },
+                    loginMode === null && (React.createElement(React.Fragment, null,
+                        !FB_READY && (React.createElement("div", { className: "text-xs text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-xl px-3 py-2.5 leading-relaxed" }, "\u05D9\u05E9 \u05DC\u05D4\u05D6\u05D9\u05DF \u05D0\u05EA \u05E4\u05E8\u05D8\u05D9 \u05D4-Firebase \u05D1\u05E8\u05D0\u05E9 \u05E7\u05D5\u05D1\u05E5 \u05D4-HTML (firebaseConfig) \u05DB\u05D3\u05D9 \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA.")),
+                        React.createElement("button", { onClick: () => setLoginMode('resident'), className: "w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right" },
+                            React.createElement("div", { className: "w-11 h-11 rounded-2xl bg-blue-50 flex items-center justify-center flex-shrink-0" },
+                                React.createElement(UserRound, { className: "w-6 h-6 text-blue-600" })),
+                            React.createElement("div", { className: "min-w-0" },
+                                React.createElement("p", { className: "font-bold text-slate-800" }, "\u05D3\u05D9\u05D9\u05E8/\u05EA \u05D1\u05E0\u05D9\u05D9\u05DF"),
+                                React.createElement("p", { className: "text-xs text-slate-500" }, "\u05E6\u05E4\u05D9\u05D9\u05D4 \u05D1\u05E2\u05D3\u05DB\u05D5\u05E0\u05D9\u05DD, \u05EA\u05E7\u05DC\u05D5\u05EA \u05D5\u05E1\u05D9\u05DB\u05D5\u05DD \u05DB\u05E1\u05E4\u05D9"))),
+                        React.createElement("button", { onClick: signInCommittee, disabled: !FB_READY || accessState === 'checking', className: "w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right disabled:opacity-50" },
+                            React.createElement("div", { className: "w-11 h-11 rounded-2xl bg-indigo-50 flex items-center justify-center flex-shrink-0" },
+                                React.createElement(ShieldCheck, { className: "w-6 h-6 text-indigo-600" })),
+                            React.createElement("div", { className: "min-w-0" },
+                                React.createElement("p", { className: "font-bold text-slate-800" }, "\u05D5\u05E2\u05D3 \u05D4\u05D1\u05D9\u05EA"),
+                                React.createElement("p", { className: "text-xs text-slate-500" }, accessState === 'checking' ? 'מתחבר…' : 'כניסה עם חשבון Google'))),
+                        accessState === 'denied' && (React.createElement("div", { className: "text-xs text-rose-600 bg-rose-50 ring-1 ring-rose-200 rounded-xl px-3 py-2.5 leading-relaxed" }, "\u05D4\u05DE\u05D9\u05D9\u05DC \u05E9\u05DC\u05DA \u05D0\u05D9\u05E0\u05D5 \u05D1\u05E8\u05E9\u05D9\u05DE\u05EA \u05D4\u05DE\u05D5\u05E8\u05E9\u05D9\u05DD \u05DC\u05DB\u05E0\u05D9\u05E1\u05EA \u05D5\u05E2\u05D3. \u05E4\u05E0\u05D4/\u05D9 \u05DC\u05D7\u05D1\u05E8 \u05D5\u05E2\u05D3 \u05E7\u05D9\u05D9\u05DD \u05E9\u05D9\u05D5\u05E1\u05D9\u05E3 \u05D0\u05D5\u05EA\u05DA.")))),
+                    loginMode === 'resident' && (React.createElement("div", { className: "p-1 space-y-2.5" },
+                        React.createElement("div", { className: "flex items-center gap-2 text-slate-700 font-semibold text-sm" },
+                            React.createElement(UserRound, { className: "w-4 h-4 text-blue-600" }),
+                            " \u05DB\u05E0\u05D9\u05E1\u05EA \u05D3\u05D9\u05D9\u05E8 \u2014 \u05E9\u05DD \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D5\u05E1\u05D9\u05E1\u05DE\u05D4"),
+                        React.createElement("input", { type: "text", autoFocus: true, value: loginUser, placeholder: "\u05E9\u05DD \u05DE\u05E9\u05EA\u05DE\u05E9", onChange: (e) => { setLoginUser(e.target.value); setLoginError(false); }, className: `w-full px-3.5 py-2.5 text-base bg-white border rounded-xl text-left focus:outline-none focus:ring-2 ${loginError ? 'border-rose-300 focus:ring-rose-400' : 'border-slate-200 focus:ring-indigo-400'}` }),
+                        React.createElement("input", { type: "password", value: loginPass, placeholder: "\u05E1\u05D9\u05E1\u05DE\u05D4", onChange: (e) => { setLoginPass(e.target.value); setLoginError(false); }, onKeyDown: (e) => e.key === 'Enter' && tryResidentLogin(), className: `w-full px-3.5 py-2.5 text-base bg-white border rounded-xl text-left focus:outline-none focus:ring-2 ${loginError ? 'border-rose-300 focus:ring-rose-400' : 'border-slate-200 focus:ring-indigo-400'}` }),
+                        loginError && React.createElement("p", { className: "text-xs text-rose-500 text-center" }, "\u05E9\u05DD \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D0\u05D5 \u05E1\u05D9\u05E1\u05DE\u05D4 \u05E9\u05D2\u05D5\u05D9\u05D9\u05DD"),
+                        React.createElement("div", { className: "flex gap-2" },
+                            React.createElement("button", { onClick: () => { setLoginMode(null); setLoginUser(''); setLoginPass(''); setLoginError(false); }, className: "flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition" }, "\u05D7\u05D6\u05E8\u05D4"),
+                            React.createElement("button", { onClick: tryResidentLogin, className: "flex-1 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition" }, "\u05DB\u05E0\u05D9\u05E1\u05D4"))))),
+                React.createElement("p", { className: "text-center text-indigo-100/70 text-xs mt-5" }, "\u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E0\u05E9\u05DE\u05E8\u05D9\u05DD \u05D1\u05E2\u05E0\u05DF (Firebase) \u05D5\u05DE\u05E1\u05EA\u05E0\u05DB\u05E8\u05E0\u05D9\u05DD \u05D1\u05D9\u05DF \u05DB\u05DC \u05D4\u05DE\u05DB\u05E9\u05D9\u05E8\u05D9\u05DD"))));
+    }
+    if (screen === 'changePw') {
+        return (React.createElement("div", { className: "bm-root min-h-screen bg-gradient-to-b from-indigo-600 to-blue-700 flex items-center justify-center p-5", dir: "rtl" },
+            React.createElement("div", { className: "w-full max-w-sm" },
+                React.createElement("div", { className: "text-center text-white mb-6" },
+                    React.createElement("div", { className: "w-16 h-16 rounded-3xl bg-white/15 backdrop-blur flex items-center justify-center mx-auto" },
+                        React.createElement(Lock, { className: "w-8 h-8 text-amber-300" })),
+                    React.createElement("h1", { className: "text-xl font-bold mt-3" }, "\u05D1\u05D7\u05D9\u05E8\u05EA \u05E1\u05D9\u05E1\u05DE\u05D4 \u05D7\u05D3\u05E9\u05D4"),
+                    React.createElement("p", { className: "text-indigo-100/80 text-sm mt-1" }, "\u05E0\u05DB\u05E0\u05E1\u05EA \u05E2\u05DD \u05E1\u05D9\u05E1\u05DE\u05D4 \u05D6\u05DE\u05E0\u05D9\u05EA \u2014 \u05D1\u05D7\u05E8/\u05D9 \u05E1\u05D9\u05E1\u05DE\u05D4 \u05D0\u05D9\u05E9\u05D9\u05EA")),
+                React.createElement("div", { className: "bg-white rounded-3xl p-4 space-y-2.5 shadow-2xl" },
+                    React.createElement("input", { type: "password", autoFocus: true, value: newPw1, placeholder: "\u05E1\u05D9\u05E1\u05DE\u05D4 \u05D7\u05D3\u05E9\u05D4", onChange: (e) => { setNewPw1(e.target.value); setPwError(''); }, className: "w-full px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" }),
+                    React.createElement("input", { type: "password", value: newPw2, placeholder: "\u05D0\u05D9\u05DE\u05D5\u05EA \u05E1\u05D9\u05E1\u05DE\u05D4", onChange: (e) => { setNewPw2(e.target.value); setPwError(''); }, onKeyDown: (e) => e.key === 'Enter' && doChangePassword(), className: "w-full px-3.5 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" }),
+                    pwError && React.createElement("p", { className: "text-xs text-rose-500 text-center" }, pwError),
+                    React.createElement("button", { onClick: doChangePassword, className: "w-full py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition" }, "\u05E9\u05DE\u05D5\u05E8 \u05D5\u05D4\u05DE\u05E9\u05DA")))));
+    }
+    if (screen === 'operator') {
+        return (React.createElement("div", { className: "bm-root min-h-screen text-slate-800 bg-gradient-to-b from-slate-50 to-slate-100 overflow-x-hidden", dir: "rtl" },
+            React.createElement("header", { className: "bm-header-safe bg-gradient-to-l from-slate-800 to-slate-900 text-white shadow-lg px-4 pb-4 sticky top-0 z-10" },
+                React.createElement("div", { className: "max-w-5xl mx-auto flex justify-between items-center gap-3" },
+                    React.createElement("div", { className: "flex items-center gap-2.5 min-w-0" },
+                        React.createElement("div", { className: "w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center flex-shrink-0" },
+                            React.createElement(LayoutGrid, { className: "w-6 h-6 text-amber-300" })),
+                        React.createElement("div", { className: "min-w-0" },
+                            React.createElement("h1", { className: "text-lg sm:text-xl font-bold truncate" }, "\u05DE\u05E1\u05DA \u05DE\u05E0\u05D4\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"),
+                            React.createElement("p", { className: "text-[11px] text-slate-300" },
+                                buildings.length,
+                                " \u05D1\u05E0\u05D9\u05D9\u05E0\u05D9\u05DD \u05E4\u05E2\u05D9\u05DC\u05D9\u05DD"))),
+                    React.createElement("button", { onClick: operatorLogout, className: "bg-white/15 px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs hover:bg-white/25 active:scale-95 transition" },
+                        React.createElement(LogOut, { className: "w-3.5 h-3.5" }),
+                        " \u05D9\u05E6\u05D9\u05D0\u05D4"))),
+            React.createElement("div", { className: "max-w-5xl mx-auto p-4 space-y-5" },
+                React.createElement("div", { className: cardBase + " p-4 space-y-3" },
+                    React.createElement("p", { className: "text-sm font-semibold text-slate-600" }, "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D1\u05E0\u05D9\u05D9\u05DF \u05D7\u05D3\u05E9"),
+                    React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5" },
+                        React.createElement("input", { placeholder: "\u05E9\u05DD / \u05DB\u05EA\u05D5\u05D1\u05EA \u05D4\u05D1\u05E0\u05D9\u05D9\u05DF", value: newBuilding.name, onChange: (e) => setNewBuilding({ ...newBuilding, name: e.target.value }), className: inputBase }),
+                        React.createElement("input", { placeholder: "\u05E2\u05D9\u05E8", value: newBuilding.address, onChange: (e) => setNewBuilding({ ...newBuilding, address: e.target.value }), className: inputBase }),
+                        React.createElement("input", { placeholder: "\u05E7\u05D5\u05D3 \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D5\u05D5\u05E2\u05D3", value: newBuilding.committeeCode, onChange: (e) => setNewBuilding({ ...newBuilding, committeeCode: e.target.value }), className: inputBase }),
+                        React.createElement("input", { placeholder: "\u05E7\u05D5\u05D3 \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D3\u05D9\u05D9\u05E8\u05D9\u05DD", value: newBuilding.residentCode, onChange: (e) => setNewBuilding({ ...newBuilding, residentCode: e.target.value }), className: inputBase }),
+                        React.createElement("button", { onClick: addBuilding, className: "bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5" },
+                            React.createElement(Plus, { className: "w-4 h-4" }),
+                            " \u05D4\u05D5\u05E1\u05E3 \u05D1\u05E0\u05D9\u05D9\u05DF")),
+                    React.createElement("button", { onClick: resetData, className: "text-xs text-slate-400 hover:text-rose-500 transition" }, "\u05D0\u05E4\u05E1 \u05DC\u05E0\u05EA\u05D5\u05E0\u05D9 \u05D3\u05DE\u05D5 (\u05DE\u05D5\u05D7\u05E7 \u05E9\u05DE\u05D9\u05E8\u05D4 \u05DE\u05E7\u05D5\u05DE\u05D9\u05EA)")),
+                React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" }, buildings.map(bld => {
+                    const s = computeStats(bld);
+                    return (React.createElement("div", { key: bld.id, className: cardBase + " p-4 space-y-3" },
+                        React.createElement("div", { className: "flex items-start justify-between gap-2" },
+                            React.createElement("div", { className: "min-w-0" },
+                                React.createElement("div", { className: "flex items-center gap-2" },
+                                    React.createElement("h3", { className: "font-bold text-slate-800 truncate" }, bld.name),
+                                    (() => { const ti = trialInfo(bld); if (ti && ti.active)
+                                        return React.createElement("span", { className: "text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700" }, "\u05D1\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF"); if (bld.billingPaid)
+                                        return React.createElement("span", { className: "text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700" }, "\u05E4\u05E2\u05D9\u05DC"); return React.createElement("span", { className: "text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-600" }, "\u05DC\u05D0 \u05E9\u05D5\u05DC\u05DD"); })()),
+                                React.createElement("p", { className: "text-xs text-slate-400 flex items-center gap-1 mt-0.5" },
+                                    React.createElement(MapPin, { className: "w-3 h-3" }),
+                                    " ",
+                                    bld.address || '—',
+                                    " \u00B7 \u05D5\u05E2\u05D3 ",
+                                    bld.committeeCode,
+                                    " \u00B7 \u05D3\u05D9\u05D9\u05E8\u05D9\u05DD ",
+                                    bld.residentCode || bld.committeeCode)),
+                            React.createElement("div", { className: "flex items-center gap-1 flex-shrink-0" },
+                                React.createElement("button", { onClick: () => openEditBuilding(bld), className: "text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 p-1.5 rounded-lg transition" },
+                                    React.createElement(Pencil, { className: "w-4 h-4" })),
+                                React.createElement("button", { onClick: () => removeBuilding(bld.id), className: "text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition" },
+                                    React.createElement(Trash2, { className: "w-4 h-4" })))),
+                        React.createElement("div", { className: "grid grid-cols-3 gap-2 text-center" },
+                            React.createElement("div", { className: "bg-slate-50 rounded-xl py-2" },
+                                React.createElement("p", { className: "bm-num font-bold text-slate-800" },
+                                    s.collectionRate,
+                                    "%"),
+                                React.createElement("p", { className: "text-[10px] text-slate-400" }, "\u05D2\u05D1\u05D9\u05D9\u05D4")),
+                            React.createElement("div", { className: "bg-slate-50 rounded-xl py-2" },
+                                React.createElement("p", { className: "bm-num font-bold text-slate-800" }, bld.apartments.length),
+                                React.createElement("p", { className: "text-[10px] text-slate-400" }, "\u05D3\u05D9\u05E8\u05D5\u05EA")),
+                            React.createElement("div", { className: "bg-slate-50 rounded-xl py-2" },
+                                React.createElement("p", { className: "bm-num font-bold text-amber-600" }, s.pendingTickets),
+                                React.createElement("p", { className: "text-[10px] text-slate-400" }, "\u05EA\u05E7\u05DC\u05D5\u05EA \u05E4\u05EA\u05D5\u05D7\u05D5\u05EA"))),
+                        React.createElement("div", { className: "flex items-center justify-between pt-1 border-t border-slate-100" },
+                            React.createElement("div", { className: "flex items-center gap-1.5 flex-wrap" },
+                                React.createElement("span", { className: "text-[10px] font-semibold px-2 py-1 rounded-full bg-indigo-50 text-indigo-600" }, bld.plan === 'annual' ? 'מסלול שנתי' : 'מסלול חודשי'),
+                                (() => { const ti = trialInfo(bld); if (ti && ti.active)
+                                    return React.createElement("span", { className: "text-[10px] font-semibold px-2 py-1 rounded-full bg-emerald-50 text-emerald-600" },
+                                        "\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF: ",
+                                        ti.remaining,
+                                        " \u05D9\u05DE\u05D9\u05DD"); if (ti && !ti.active)
+                                    return React.createElement("span", { className: "text-[10px] font-semibold px-2 py-1 rounded-full bg-slate-100 text-slate-500" }, "\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF \u05D4\u05E1\u05EA\u05D9\u05D9\u05DD"); return null; })()),
+                            React.createElement("button", { onClick: () => enterBuilding(bld.id, 'committee', true), className: "bg-indigo-600 text-white px-3.5 py-2 rounded-xl text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center gap-1" },
+                                "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DB\u05D5\u05D5\u05E2\u05D3 ",
+                                React.createElement(ChevronLeft, { className: "w-3.5 h-3.5" }))),
+                        React.createElement("button", { onClick: () => startTrial(bld.id), className: "text-xs font-medium text-indigo-600 hover:bg-indigo-50 px-2.5 py-1.5 rounded-lg transition self-start" },
+                            trialInfo(bld) ? 'אפס תקופת ניסיון' : 'התחל תקופת ניסיון',
+                            billing.trialDays ? ' (' + billing.trialDays + ' ימים)' : ''),
+                        React.createElement("div", { className: "flex items-center gap-2 text-xs text-slate-400" },
+                            React.createElement("span", null, "\u05E4\u05E8\u05E1\u05D5\u05DE\u05D5\u05EA \u05DC\u05D3\u05D9\u05D9\u05E8\u05D9\u05DD"),
+                            React.createElement(Toggle, { on: bld.adsEnabled, onClick: () => toggleBuildingField(bld.id, 'adsEnabled') }),
+                            React.createElement("span", { className: "text-[10px]" }, "(\u05D9\u05D5\u05E4\u05E2\u05DC \u05D1\u05D2\u05E8\u05E1\u05D4 \u05D4\u05D1\u05D0\u05D4)")),
+                        React.createElement("div", { className: "flex items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100" },
+                            React.createElement("span", { className: `font-bold px-2.5 py-1 rounded-full ${bld.billingPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-600'}` }, bld.billingPaid ? '✓ שולם החודש' : '✗ טרם שולם'),
+                            React.createElement(Toggle, { on: bld.billingPaid, offColor: "bg-rose-400", onClick: () => toggleBuildingField(bld.id, 'billingPaid') }))));
+                })),
+                React.createElement("div", { className: cardBase + " p-4 space-y-3" },
+      
