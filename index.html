@@ -9,10 +9,6 @@
   <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.25.6/babel.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <!-- Firebase (compat SDK — works with the classic/Babel script below) -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;500;600;700&family=Rubik:wght@400;500;600;700&display=swap');
     html, body { margin: 0; background: #f1f5f9; }
@@ -60,38 +56,6 @@
 
   <script type="text/babel">
     const { useState, useMemo, useEffect } = React;
-
-    /* =====================================================================
-       ===  Firebase — מלא/י כאן את פרטי הפרויקט שלך (Project settings)  ===
-       ===  Firebase Console -> Project settings -> Your apps -> Web app    ===
-       ===================================================================== */
-    
-const firebaseConfig = {
-  apiKey: "AIzaSyDi5o2VsajZBBvw5oUZaFAWYOT2ENlHE40",
-  authDomain: "vaad10-78c8b.firebaseapp.com",
-  projectId: "vaad10-78c8b",
-  storageBucket: "vaad10-78c8b.firebasestorage.app",
-  messagingSenderId: "233107967452",
-  appId: "1:233107967452:web:66507c14a14d198a111319",
-  measurementId: "G-GL6R2H4GNJ"
-};,
-      
-    // מזהה הבניין היחיד ב-Firestore (אוסף buildings, מסמך יחיד). אפשר להשאיר כברירת מחדל.
-    const BUILDING_DOC_ID = "main";
-
-    const FB_READY = (typeof firebase !== 'undefined') && firebaseConfig.apiKey && firebaseConfig.apiKey !== 'YOUR_API_KEY';
-    let fbAuth = null, fbDb = null, fbGoogle = null;
-    if (FB_READY) {
-      try {
-        firebase.initializeApp(firebaseConfig);
-        fbAuth = firebase.auth();
-        fbDb = firebase.firestore();
-        fbGoogle = new firebase.auth.GoogleAuthProvider();
-        try { fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
-      } catch (e) { console.error('Firebase init failed', e); }
-    }
-    // Firestore דוחה ערכי undefined - ניקוי אובייקט לפני כתיבה
-    const fbClean = (o) => JSON.parse(JSON.stringify(o));
 
     const YEAR = '2026';
     const CURRENT_MONTH = '2026-05';
@@ -272,28 +236,23 @@ const firebaseConfig = {
       ];
 
     function BuildingManagementApp() {
-      // הנתונים מגיעים חיים מ-Firestore (onSnapshot) — אין טעינה מקומית
-      const [buildings, setBuildings] = useState([]);
-      const [dataReady, setDataReady] = useState(false);
-      // אימות Firebase (ועד = Google; דייר = קוד)
-      const [fbUser, setFbUser] = useState(undefined); // undefined=בטעינה, null=לא מחובר, object=מחובר
-      const [accessState, setAccessState] = useState('idle'); // idle | checking | denied | ok
-      const [allowedEmails, setAllowedEmails] = useState([]); // לניהול מורשים ע"י הוועד
-      const [newAllowedEmail, setNewAllowedEmail] = useState('');
-      const [allowedMsg, setAllowedMsg] = useState('');
+      const [buildings, setBuildings] = useState(() => { const saved = loadData(); return (saved && Array.isArray(saved) && saved.length) ? saved : ensureAccounts(SEED_BUILDINGS); });
 
-      const [screen, setScreen] = useState('login'); // login | changePw | app
-      const [role, setRole] = useState(null); // committee | resident
-      const [currentBuildingId, setCurrentBuildingId] = useState(null);
+      const remembered = loadRem();
+      const remBuildingId = (remembered && (remembered.b === 1 || remembered.b === 2)) ? remembered.b : null;
+      const remUsername = remBuildingId ? remembered.u : null;
+      const [screen, setScreen] = useState(remBuildingId ? 'app' : 'login'); // login | operator | app
+      const [role, setRole] = useState(remBuildingId ? 'resident' : null); // committee | resident
+      const [currentBuildingId, setCurrentBuildingId] = useState(remBuildingId);
       const [cameFromOperator, setCameFromOperator] = useState(false);
-      const [activeTab, setActiveTab] = useState('dashboard');
-      const [loginMode, setLoginMode] = useState(null); // committee | resident
+      const [activeTab, setActiveTab] = useState(remBuildingId ? 'updates' : 'dashboard');
+      const [loginMode, setLoginMode] = useState(null); // committee | operator | resident
       const [code, setCode] = useState('');
       const [codeError, setCodeError] = useState(false);
       const [newBuilding, setNewBuilding] = useState({ name: '', address: '', committeeCode: '', residentCode: '' });
       const [editBuilding, setEditBuilding] = useState(null);
       const [newRTicket, setNewRTicket] = useState('');
-      const [residentSession, setResidentSession] = useState(null);
+      const [residentSession, setResidentSession] = useState(remUsername);
       const [loginUser, setLoginUser] = useState('');
       const [loginPass, setLoginPass] = useState('');
       const [loginError, setLoginError] = useState(false);
@@ -352,90 +311,22 @@ const firebaseConfig = {
       const [newCatColor, setNewCatColor] = useState('#6366f1');
       const [editCats, setEditCats] = useState(false);
 
-      // כתיבה ל-Firestore של מסמך בניין יחיד (אופטימי + write-through)
-      const persistBuilding = (bld) => { if (FB_READY && bld) fbDb.collection('buildings').doc(String(bld.id)).set(fbClean(bld)).catch(e => console.error('persistBuilding', e)); };
-      const updateBuilding = (id, updater) => setBuildings(prev => {
-        const next = prev.map(bb => bb.id === id ? (typeof updater === 'function' ? updater(bb) : { ...bb, ...updater }) : bb);
-        const changed = next.find(bb => bb.id === id);
-        persistBuilding(changed);
-        return next;
-      });
-
-      // --- סנכרון חי של נתוני הבניין מ-Firestore ---
-      useEffect(() => {
-        if (!FB_READY) { setDataReady(true); return; }
-        const unsub = fbDb.collection('buildings').onSnapshot((snap) => {
-          if (snap.empty) {
-            // זריעת בניין הדגמה בפעם הראשונה
-            const seed = ensureAccounts([{ ...SEED_BUILDINGS[0], id: BUILDING_DOC_ID, name: 'שליו 10' }])[0];
-            fbDb.collection('buildings').doc(BUILDING_DOC_ID).set(fbClean(seed)).catch(e => console.error('seed', e));
-            setBuildings([seed]); setDataReady(true); return;
-          }
-          const arr = snap.docs.map(d => ensureAccounts([{ ...d.data(), id: d.id }])[0]);
-          setBuildings(arr); setDataReady(true);
-        }, (err) => { console.error('buildings snapshot', err); setDataReady(true); });
-        return () => unsub();
-      }, []);
-
-      // --- אימות: אנונימי לקריאה לכולם + Google לוועד, מול allowed_users ---
-      useEffect(() => {
-        if (!FB_READY) { setFbUser(null); return; }
-        const unsub = fbAuth.onAuthStateChanged(async (u) => {
-          if (!u) { setFbUser(null); fbAuth.signInAnonymously().catch(e => console.error('anon', e)); return; }
-          setFbUser(u);
-          if (u.isAnonymous || !u.email) { setAccessState('idle'); return; } // אורח: דייר/צפייה
-          setAccessState('checking');
-          try {
-            const email = (u.email || '').toLowerCase();
-            const doc = await fbDb.collection('allowed_users').doc(email).get();
-            if (doc.exists) { setAccessState('ok'); }
-            else { setAccessState('denied'); await fbAuth.signOut(); }
-          } catch (e) { console.error('allowed check', e); setAccessState('denied'); }
-        });
-        return () => unsub();
-      }, []);
-
-      // כשהוועד אושר (Google) והנתונים נטענו — כניסה אוטומטית לבניין
-      useEffect(() => {
-        if (accessState === 'ok' && dataReady && buildings.length && screen === 'login') {
-          enterBuilding(buildings[0].id, 'committee', false);
-        }
-      }, [accessState, dataReady, buildings, screen]);
-
-      // --- סנכרון רשימת המורשים (לניהול ע"י הוועד) ---
-      useEffect(() => {
-        if (!FB_READY || role !== 'committee') return;
-        const unsub = fbDb.collection('allowed_users').onSnapshot((snap) => {
-          setAllowedEmails(snap.docs.map(d => d.id));
-        }, (e) => console.error('allowed snapshot', e));
-        return () => unsub();
-      }, [role]);
-
+      const updateBuilding = (id, updater) => setBuildings(prev => prev.map(bb => bb.id === id ? (typeof updater === 'function' ? updater(bb) : { ...bb, ...updater }) : bb));
+      useEffect(() => { saveData(buildings); }, [buildings]);
+      useEffect(() => { saveQueue(queue); }, [queue]);
       useEffect(() => {
         const up = () => setOnline(true); const down = () => setOnline(false);
         window.addEventListener('online', up); window.addEventListener('offline', down);
         return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
       }, []);
+      useEffect(() => {
+        if (online && queue.some(q => q.status === 'pending')) {
+          setBuildings(prev => prev.map(bb => ({ ...bb, tickets: bb.tickets.map(tk => tk.pendingSync ? { ...tk, pendingSync: false } : tk) })));
+          setQueue(prev => prev.map(q => q.status === 'pending' ? { ...q, status: 'sent' } : q));
+        }
+      }, [online]);
       const pendingCount = queue.filter(q => q.status === 'pending').length;
-      const resetData = () => {};
-      // ניהול מורשים (ועד)
-      const addAllowedEmail = () => {
-        const em = newAllowedEmail.trim().toLowerCase();
-        if (!em || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { setAllowedMsg('כתובת מייל לא תקינה'); return; }
-        if (!FB_READY) { setAllowedMsg('נדרש חיבור Firebase'); return; }
-        fbDb.collection('allowed_users').doc(em).set({ email: em, addedAt: new Date().toISOString() })
-          .then(() => { setNewAllowedEmail(''); setAllowedMsg('המייל נוסף לרשימת המורשים'); })
-          .catch(e => { console.error(e); setAllowedMsg('שגיאה בהוספה'); });
-      };
-      const removeAllowedEmail = (em) => {
-        if (!FB_READY) return;
-        fbDb.collection('allowed_users').doc(em).delete().catch(e => console.error(e));
-      };
-      const signInCommittee = () => {
-        if (!FB_READY) { setCodeError(true); return; }
-        setAccessState('checking');
-        fbAuth.signInWithPopup(fbGoogle).catch(e => { console.error('google signin', e); setAccessState('idle'); });
-      };
+      const resetData = () => { clearStored(); safeDel(); setQueue([]); setBuildings(ensureAccounts(SEED_BUILDINGS)); };
       const setMaintenance = (u) => updateBuilding(currentBuildingId, bb => ({ ...bb, maintenance: typeof u === 'function' ? u(bb.maintenance || []) : u }));
       const addMaintenance = () => { if (!newMaint.trim() || !addDate) return; setMaintenance(prev => [...prev, { id: Date.now(), title: newMaint.trim(), date: addDate, category: newMaintCat }]); setNewMaint(''); };
       const updateMaintenance = (id, patch) => setMaintenance(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m));
@@ -469,20 +360,10 @@ const firebaseConfig = {
         if (!opNew || opNew.length < 4) { setOpMsg('הקוד החדש חייב להכיל לפחות 4 תווים'); return; }
         setOperatorCode(opNew); saveOp(opNew); setOpCur(''); setOpNew(''); setOpMsg('קוד המנהל עודכן בהצלחה');
       };
-      const [billing, setBilling] = useState(DEFAULT_BILLING);
-      useEffect(() => {
-        if (!FB_READY) return;
-        const unsub = fbDb.collection('config').doc('app').onSnapshot((d) => {
-          if (d.exists && d.data() && d.data().billing) setBilling({ ...DEFAULT_BILLING, ...d.data().billing });
-        }, (e) => console.error('billing snapshot', e));
-        return () => unsub();
-      }, []);
+      const [billing, setBilling] = useState(() => loadBilling() || DEFAULT_BILLING);
       const [billingMsg, setBillingMsg] = useState('');
       const [copied, setCopied] = useState('');
-      const saveBillingSettings = () => {
-        if (FB_READY) fbDb.collection('config').doc('app').set({ billing: fbClean(billing) }, { merge: true }).catch(e => console.error('save billing', e));
-        setBillingMsg('פרטי התשלום נשמרו בהצלחה');
-      };
+      const saveBillingSettings = () => { saveBilling(billing); setBillingMsg('פרטי הגבייה נשמרו בהצלחה'); };
       const copyText = (label, txt) => {
         const done = () => { setCopied(label); setTimeout(() => setCopied(''), 1500); };
         try {
@@ -635,6 +516,7 @@ const firebaseConfig = {
         }
         if (!found) { setLoginError(true); return; }
         setCurrentBuildingId(found.bid); setRole('resident'); setResidentSession(found.r.username);
+        saveRem({ b: found.bid, u: found.r.username });
         setCameFromOperator(false); setSelectedId(null); setActiveTab('updates');
         setLoginUser(''); setLoginPass(''); setLoginError(false); setLoginMode(null);
         setScreen(found.r.mustChange ? 'changePw' : 'app');
@@ -646,13 +528,20 @@ const firebaseConfig = {
         setNewPw1(''); setNewPw2(''); setPwError(''); setScreen('app');
       };
       const resetResidentPassword = (aptId, idx) => updateBuilding(currentBuildingId, bb => ({ ...bb, apartments: bb.apartments.map(a => a.id === aptId ? ({ ...a, residents: a.residents.map((r, i) => i === idx ? { ...r, password: genPassword(), mustChange: true } : r) }) : a) }));
+      const tryCommittee = () => {
+        const match = buildings.find(x => x.committeeCode === code.trim());
+        if (match) enterBuilding(match.id, 'committee', false); else setCodeError(true);
+      };
+      const tryOperator = () => {
+        if (code.trim() === operatorCode) { setScreen('operator'); setCode(''); setCodeError(false); setLoginMode(null); } else setCodeError(true);
+      };
       const exit = () => {
         setSelectedId(null);
-        setScreen('login'); setRole(null); setCurrentBuildingId(null); setLoginMode(null); setCode(''); setCodeError(false);
-        if (role === 'resident') { setResidentSession(null); }
-        else if (FB_READY && fbAuth) { setAccessState('idle'); fbAuth.signOut().catch(() => {}); } // יציאת ועד = התנתקות מ-Google
+        if (role === 'resident') { safeDel(); setResidentSession(null); }
+        if (cameFromOperator) { setScreen('operator'); setRole(null); setCurrentBuildingId(null); setCameFromOperator(false); }
+        else { setScreen('login'); setRole(null); setCurrentBuildingId(null); setLoginMode(null); setCode(''); setCodeError(false); }
       };
-      const operatorLogout = () => setScreen('login');
+      const operatorLogout = () => { setScreen('login'); setRole(null); setCurrentBuildingId(null); setLoginMode(null); setCode(''); setCodeError(false); };
       const addBuilding = () => {
         if (!newBuilding.name || !newBuilding.committeeCode) return;
         setBuildings([...buildings, { id: Date.now(), name: newBuilding.name, address: newBuilding.address, committeeCode: newBuilding.committeeCode, residentCode: newBuilding.residentCode || newBuilding.committeeCode, plan: null, trialStart: new Date().toISOString().split('T')[0], trialDays: 14, adsEnabled: false, apartments: [], tickets: [], expenses: [], quarterlyBalances: [], announcements: [], visibility: { faults: true, finance: false, expenses: false } }]);
@@ -993,21 +882,42 @@ const firebaseConfig = {
               <div className="bg-white rounded-3xl p-4 space-y-3 shadow-2xl">
                 {loginMode === null && (
                   <React.Fragment>
-                    {!FB_READY && (
-                      <div className="text-xs text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-xl px-3 py-2.5 leading-relaxed">יש להזין את פרטי ה-Firebase בראש קובץ ה-HTML (firebaseConfig) כדי להפעיל את המערכת.</div>
-                    )}
                     <button onClick={() => setLoginMode('resident')} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right">
                       <div className="w-11 h-11 rounded-2xl bg-blue-50 flex items-center justify-center flex-shrink-0"><UserRound className="w-6 h-6 text-blue-600" /></div>
                       <div className="min-w-0"><p className="font-bold text-slate-800">דייר/ת בניין</p><p className="text-xs text-slate-500">צפייה בעדכונים, תקלות וסיכום כספי</p></div>
                     </button>
-                    <button onClick={signInCommittee} disabled={!FB_READY || accessState === 'checking'} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right disabled:opacity-50">
+                    <button onClick={() => { setLoginMode('committee'); setCode(''); setCodeError(false); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right">
                       <div className="w-11 h-11 rounded-2xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><ShieldCheck className="w-6 h-6 text-indigo-600" /></div>
-                      <div className="min-w-0"><p className="font-bold text-slate-800">ועד הבית</p><p className="text-xs text-slate-500">{accessState === 'checking' ? 'מתחבר…' : 'כניסה עם חשבון Google'}</p></div>
+                      <div className="min-w-0"><p className="font-bold text-slate-800">ועד הבית</p><p className="text-xs text-slate-500">כניסה עם קוד הבניין</p></div>
                     </button>
-                    {accessState === 'denied' && (
-                      <div className="text-xs text-rose-600 bg-rose-50 ring-1 ring-rose-200 rounded-xl px-3 py-2.5 leading-relaxed">המייל שלך אינו ברשימת המורשים לכניסת ועד. פנה/י לחבר ועד קיים שיוסיף אותך.</div>
-                    )}
+                    <button onClick={() => { setLoginMode('operator'); setCode(''); setCodeError(false); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-100 hover:bg-slate-100 active:scale-[0.98] transition text-right">
+                      <div className="w-11 h-11 rounded-2xl bg-amber-50 flex items-center justify-center flex-shrink-0"><LayoutGrid className="w-6 h-6 text-amber-600" /></div>
+                      <div className="min-w-0"><p className="font-bold text-slate-800">מנהל המערכת</p><p className="text-xs text-slate-500">ניהול כל הבניינים (בעל העסק)</p></div>
+                    </button>
+                    <div className="pt-2 mt-1 border-t border-slate-100">
+                      <button onClick={() => { setLoginMode('register'); setRegError(''); }} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-emerald-50 ring-1 ring-emerald-100 hover:bg-emerald-100 active:scale-[0.98] transition text-right">
+                        <div className="w-11 h-11 rounded-2xl bg-white flex items-center justify-center flex-shrink-0"><Plus className="w-6 h-6 text-emerald-600" /></div>
+                        <div className="min-w-0"><p className="font-bold text-slate-800">הרשמת ועד חדש</p><p className="text-xs text-slate-500">פתח/י בניין חדש בעצמך</p></div>
+                      </button>
+                    </div>
                   </React.Fragment>
+                )}
+                {loginMode === 'register' && (
+                  <div className="p-1 space-y-2.5">
+                    <div className="flex items-center gap-2 text-slate-700 font-semibold text-sm"><Building2 className="w-4 h-4 text-emerald-600" /> הרשמת ועד חדש</div>
+                    <input placeholder="שם / כתובת הבניין *" value={reg.name} onChange={(e) => { setReg({ ...reg, name: e.target.value }); setRegError(''); }} className={inputBase} />
+                    <input placeholder="עיר" value={reg.address} onChange={(e) => setReg({ ...reg, address: e.target.value })} className={inputBase} />
+                    <input placeholder="שם איש קשר (יו&quot;ר הוועד)" value={reg.contactName} onChange={(e) => setReg({ ...reg, contactName: e.target.value })} className={inputBase} />
+                    <input placeholder="טלפון איש קשר" inputMode="tel" value={reg.contactPhone} onChange={(e) => setReg({ ...reg, contactPhone: e.target.value })} className={inputBase} />
+                    <input placeholder="קוד כניסה לוועד *" value={reg.committeeCode} onChange={(e) => { setReg({ ...reg, committeeCode: e.target.value }); setRegError(''); }} className={inputBase} />
+                    <input placeholder="קוד כניסה לדיירים (ברירת מחדל: כמו קוד הוועד)" value={reg.residentCode} onChange={(e) => setReg({ ...reg, residentCode: e.target.value })} className={inputBase} />
+                    {regError && <p className="text-xs text-rose-500 text-center">{regError}</p>}
+                    <div className="flex gap-2">
+                      <button onClick={() => { setLoginMode(null); setRegError(''); }} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">חזרה</button>
+                      <button onClick={registerCommittee} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition">צור בניין והתחל</button>
+                    </div>
+                    <p className="text-[11px] text-slate-400 text-center leading-relaxed">הבניין נשמר במכשיר זה בלבד (דמו). לרישום מרכזי, מניעת כפילויות וגבייה — נדרש שרת.</p>
+                  </div>
                 )}
                 {loginMode === 'resident' && (
                   <div className="p-1 space-y-2.5">
@@ -1026,8 +936,22 @@ const firebaseConfig = {
                     </div>
                   </div>
                 )}
+                {(loginMode === 'committee' || loginMode === 'operator') && (
+                  <div className="p-1 space-y-2.5">
+                    <div className="flex items-center gap-2 text-slate-700 font-semibold text-sm"><Lock className="w-4 h-4 text-indigo-600" /> {loginMode === 'committee' ? 'כניסת ועד — קוד הבניין' : 'כניסת מנהל מערכת — קוד'}</div>
+                    <input type="password" inputMode="numeric" autoFocus value={code} placeholder="קוד גישה"
+                      onChange={(e) => { setCode(e.target.value); setCodeError(false); }}
+                      onKeyDown={(e) => e.key === 'Enter' && (loginMode === 'committee' ? tryCommittee() : tryOperator())}
+                      className={`bm-num w-full px-3.5 py-2.5 text-base text-center bg-white border rounded-xl focus:outline-none focus:ring-2 ${codeError ? 'border-rose-300 focus:ring-rose-400' : 'border-slate-200 focus:ring-indigo-400'}`} />
+                    {codeError && <p className="text-xs text-rose-500 text-center">קוד שגוי, נסה/י שוב</p>}
+                    <div className="flex gap-2">
+                      <button onClick={() => { setLoginMode(null); setCode(''); setCodeError(false); }} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">חזרה</button>
+                      <button onClick={loginMode === 'committee' ? tryCommittee : tryOperator} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition">כניסה</button>
+                    </div>
+                  </div>
+                )}
               </div>
-              <p className="text-center text-indigo-100/70 text-xs mt-5">הנתונים נשמרים בענן (Firebase) ומסתנכרנים בין כל המכשירים</p>
+              <p className="text-center text-indigo-100/70 text-xs mt-5">נתוני הדגמה — מתאפסים ברענון הדף</p>
             </div>
           </div>
         );
@@ -1192,1220 +1116,4 @@ const firebaseConfig = {
       const committeeTabs = [
         { id: 'dashboard', label: 'בקרה', Icon: LayoutDashboard },
         { id: 'tenants', label: 'גבייה', Icon: Folder },
-        { id: 'tickets', label: 'תקלות', Icon: Wrench },
-        { id: 'expenses', label: 'הוצאות', Icon: Receipt },
-        { id: 'reports', label: 'דוחות', Icon: FileText },
-        { id: 'publish', label: 'פרסום', Icon: Megaphone },
-      ];
-      const residentTabs = [
-        { id: 'updates', label: 'עדכונים', Icon: Megaphone },
-        { id: 'rtickets', label: 'תקלות', Icon: Wrench },
-        { id: 'finance', label: 'כספים', Icon: Wallet },
-      ];
-      const navTabs = isCommittee ? committeeTabs : residentTabs;
-      const navCols = navTabs.length === 6 ? 'grid-cols-6' : navTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-5';
-      const publicTickets = tickets.filter(t => t.public);
-
-      return (
-        <div className="bm-root min-h-screen text-slate-800 bg-gradient-to-b from-slate-50 to-slate-100 overflow-x-hidden" dir="rtl">
-          <header className="bm-header-safe bg-gradient-to-l from-indigo-600 to-blue-600 text-white shadow-lg px-4 pb-4 sticky top-0 z-10">
-            <div className="max-w-5xl mx-auto flex justify-between items-center gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center flex-shrink-0">
-                  <Building2 className="w-6 h-6 text-amber-300" />
-                </div>
-                <div className="min-w-0">
-                  <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">{b ? b.name : 'ניהול ועד בית'}</h1>
-                  <p className="text-[11px] text-indigo-100/80 flex items-center gap-1">
-                    {isCommittee ? <ShieldCheck className="w-3 h-3" /> : <UserRound className="w-3 h-3" />}
-                    {isCommittee ? ((b && b.contactName ? b.contactName : 'ועד הבית') + ' · גישה מלאה') : ((me ? me.name : 'דייר') + ' · צפייה בלבד')}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <span className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium ${online ? 'bg-emerald-400/20 text-emerald-100' : 'bg-amber-400/25 text-amber-100'}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${online ? 'bg-emerald-300' : 'bg-amber-300 animate-pulse'}`}></span>
-                  {online ? 'מחובר' : 'לא מחובר'}
-                </span>
-                <button onClick={exit} className="bg-white/15 backdrop-blur px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs hover:bg-white/25 active:scale-95 transition">
-                  <LogOut className="w-3.5 h-3.5" /> יציאה
-                </button>
-              </div>
-            </div>
-          </header>
-
-          <div className="bm-bottom-pad max-w-5xl mx-auto px-4 pt-4">
-            <main className="space-y-5">
-
-              {/* ========== ועד ========== */}
-              {isCommittee && activeTab === 'dashboard' && (
-                <div className="space-y-5">
-                  {b && trialInfo(b) && trialInfo(b).active && (
-                    <div className={`${cardBase} p-4 flex items-center gap-3`}>
-                      <div className="w-10 h-10 rounded-2xl bg-emerald-50 flex items-center justify-center flex-shrink-0"><Clock className="w-5 h-5 text-emerald-600" /></div>
-                      <div className="min-w-0"><p className="font-semibold text-slate-800">תקופת ניסיון פעילה</p><p className="text-sm text-slate-500"><span className="bm-num font-bold text-emerald-600">{trialInfo(b).remaining}</span> ימים נותרו מתוך {trialInfo(b).total} — ללא חיוב עד לסיום.</p></div>
-                    </div>
-                  )}
-                  {b && !b.billingPaid && (
-                    <div className={`${cardBase} overflow-hidden`}>
-                      <div className="bg-gradient-to-l from-indigo-600 to-blue-600 text-white p-5">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="text-xs text-indigo-100/90 font-medium">תשלום עבור השירות</p>
-                            <h3 className="text-lg font-bold mt-0.5">{b.plan ? 'דמי מנוי ' + (b.plan === 'annual' ? 'שנתי' : 'חודשי') : 'בחר/י תוכנית מנוי'}</h3>
-                          </div>
-                          <div className="text-left flex-shrink-0">
-                            {b.plan ? <React.Fragment><p className="bm-num text-3xl font-bold leading-none">{planAmount ? '₪' + planAmount : '—'}</p><p className="text-[11px] text-indigo-100/80 mt-1">{planUnit}</p></React.Fragment> : <p className="text-2xl">👇</p>}
-                          </div>
-                        </div>
-                        <div className="mt-4 grid grid-cols-2 gap-2">
-                          <button onClick={() => setPlan('monthly')} className={`py-2 rounded-xl text-sm font-semibold transition ${b.plan === 'monthly' ? 'bg-white text-indigo-700' : 'bg-white/15 text-white hover:bg-white/25'}`}>חודשי{billing.monthlyFee ? ' · ₪' + billing.monthlyFee : ''}</button>
-                          <button onClick={() => setPlan('annual')} className={`py-2 rounded-xl text-sm font-semibold transition ${b.plan === 'annual' ? 'bg-white text-indigo-700' : 'bg-white/15 text-white hover:bg-white/25'}`}>שנתי{billing.annualFee ? ' · ₪' + billing.annualFee : ''}</button>
-                        </div>
-                        {(() => {
-                          const m = Number(billing.monthlyFee), y = Number(billing.annualFee);
-                          if (b.plan === 'annual' && m && y && (m * 12 - y) > 0) return <p className="text-[11px] text-emerald-200 mt-2 text-center">חיסכון של ₪{m * 12 - y} בשנה מול תשלום חודשי ({Math.round(((m * 12 - y) / (m * 12)) * 100)}% הנחה)</p>;
-                          return null;
-                        })()}
-                      </div>
-                      {!b.plan ? (
-                        <div className="p-5 text-center text-sm text-slate-500">בחר/י תוכנית (חודשי או שנתי) למעלה כדי לראות את אמצעי התשלום.</div>
-                      ) : (billing.bank || billing.account || billing.bitPhone || billing.payboxPhone) ? (
-                        <div className="p-4 space-y-2.5">
-                          <p className="text-xs font-semibold text-slate-500 px-1">בחר/י אמצעי תשלום:</p>
-                          {(billing.bank || billing.account) && (
-                            <div className="border border-slate-200 rounded-2xl p-3.5">
-                              <div className="flex items-center gap-2 mb-2"><div className="w-8 h-8 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0"><Wallet className="w-4 h-4 text-blue-600" /></div><p className="font-semibold text-slate-800 text-sm">העברה בנקאית</p></div>
-                              <div className="space-y-1 text-sm text-slate-600 bg-slate-50 rounded-xl p-3">
-                                {billing.payee && <div className="flex justify-between"><span className="text-slate-400">מקבל</span><span className="font-medium">{billing.payee}</span></div>}
-                                {billing.bank && <div className="flex justify-between"><span className="text-slate-400">בנק</span><span className="font-medium">{billing.bank}</span></div>}
-                                {billing.branch && <div className="flex justify-between"><span className="text-slate-400">סניף</span><span className="bm-num font-medium">{billing.branch}</span></div>}
-                                {billing.account && <div className="flex justify-between"><span className="text-slate-400">חשבון</span><span className="bm-num font-medium">{billing.account}</span></div>}
-                              </div>
-                              <div className="flex gap-2 mt-2.5">
-                                <button onClick={() => copyText('bank', ('העברה בנקאית — מקבל: ' + billing.payee + ', בנק ' + billing.bank + ', סניף ' + billing.branch + ', חשבון ' + billing.account))} className={`flex-1 py-2 rounded-xl text-sm font-semibold transition ${copied === 'bank' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{copied === 'bank' ? 'הפרטים הועתקו ✓' : 'העתק פרטים'}</button>
-                                {billing.whatsapp && <a href={waLink('העברה בנקאית')} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition text-center">תיאום בוואטסאפ</a>}
-                              </div>
-                            </div>
-                          )}
-                          {billing.bitPhone && (
-                            <div className="border border-slate-200 rounded-2xl p-3.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0"><div className="w-8 h-8 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><DollarSign className="w-4 h-4 text-indigo-600" /></div><div className="min-w-0"><p className="font-semibold text-slate-800 text-sm">Bit</p><p className="bm-num text-sm text-slate-500">{billing.bitPhone}</p></div></div>
-                              </div>
-                              <div className="flex gap-2 mt-2.5">
-                                <button onClick={() => copyText('bit', billing.bitPhone)} className={`flex-1 py-2 rounded-xl text-sm font-semibold transition ${copied === 'bit' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{copied === 'bit' ? 'הועתק ✓' : 'העתק מספר'}</button>
-                                {billing.whatsapp && <a href={waLink('Bit')} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition text-center">תיאום בוואטסאפ</a>}
-                              </div>
-                            </div>
-                          )}
-                          {billing.payboxPhone && (
-                            <div className="border border-slate-200 rounded-2xl p-3.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0"><div className="w-8 h-8 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><DollarSign className="w-4 h-4 text-indigo-600" /></div><div className="min-w-0"><p className="font-semibold text-slate-800 text-sm">PayBox</p><p className="bm-num text-sm text-slate-500">{billing.payboxPhone}</p></div></div>
-                              </div>
-                              <div className="flex gap-2 mt-2.5">
-                                <button onClick={() => copyText('paybox', billing.payboxPhone)} className={`flex-1 py-2 rounded-xl text-sm font-semibold transition ${copied === 'paybox' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{copied === 'paybox' ? 'הועתק ✓' : 'העתק מספר'}</button>
-                                {billing.whatsapp && <a href={waLink('PayBox')} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition text-center">תיאום בוואטסאפ</a>}
-                              </div>
-                            </div>
-                          )}
-                          <div className="flex items-start gap-1.5 text-[11px] text-slate-400 leading-relaxed pt-1 px-1"><ShieldCheck className="w-3.5 h-3.5 flex-shrink-0 mt-px" /><span>התשלום מתבצע ידנית דרך אחת השיטות. לאחר התשלום מנהל המערכת מסמן את הבניין כ"שולם".</span></div>
-                        </div>
-                      ) : (
-                        <div className="p-4"><p className="text-sm text-slate-500 text-center py-2">פרטי התשלום טרם הוגדרו על ידי מנהל המערכת.</p></div>
-                      )}
-                    </div>
-                  )}
-                  {b && b.billingPaid && (
-                    <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-3.5 py-2.5 rounded-xl"><CheckCircle2 className="w-4 h-4 flex-shrink-0" /> המנוי שולם — תודה!</div>
-                  )}
-                  <h2 className="text-xl font-bold text-slate-800 px-1">סטטיסטיקות החודש</h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <div className={`${cardBase} p-5`}>
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm text-slate-500 font-medium">אחוז גבייה חודשי</p>
-                        <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center"><TrendingUp className="w-5 h-5 text-emerald-600" /></div>
-                      </div>
-                      <p className="bm-num text-3xl font-bold text-slate-800 mt-2">{statistics.collectionRate}%</p>
-                      <p className="text-xs text-slate-400 mt-1">שילמו {statistics.paid} מתוך {statistics.total} דירות</p>
-                    </div>
-                    <div className={`${cardBase} p-5`}>
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm text-slate-500 font-medium">תקלות החודש</p>
-                        <div className="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center"><Wrench className="w-5 h-5 text-amber-600" /></div>
-                      </div>
-                      <p className="bm-num text-3xl font-bold text-slate-800 mt-2">{statistics.totalTickets}</p>
-                      <p className="text-xs text-slate-400 mt-1">טופלו {statistics.resolvedTickets} · בטיפול {statistics.pendingTickets}</p>
-                    </div>
-                    <div className={`${cardBase} p-5`}>
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm text-slate-500 font-medium">סך חובות דיירים</p>
-                        <div className="w-9 h-9 rounded-xl bg-rose-50 flex items-center justify-center"><Wallet className="w-5 h-5 text-rose-600" /></div>
-                      </div>
-                      <p className="bm-num text-3xl font-bold text-slate-800 mt-2">₪{statistics.totalDebts}</p>
-                      <p className="text-xs text-slate-400 mt-1">ממתין לגבייה ידנית</p>
-                    </div>
-                  </div>
-                  <div className={`${cardBase} p-6`}>
-                    <h3 className="font-semibold text-slate-700 mb-4">יעד גבייה חודשי</h3>
-                    <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
-                      <div className="bg-gradient-to-l from-emerald-400 to-emerald-500 h-3 rounded-full transition-all duration-700" style={{ width: `${statistics.collectionRate}%` }}></div>
-                    </div>
-                    <div className="flex justify-between text-xs text-slate-400 mt-2.5">
-                      <span>0%</span><span className="text-emerald-600 font-medium">מכוסה ב-{statistics.collectionRate}%</span><span>100%</span>
-                    </div>
-                  </div>
-                  <div className="bg-indigo-50/70 ring-1 ring-indigo-100 p-4 rounded-2xl flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center flex-shrink-0 shadow-sm"><Bell className="w-5 h-5 text-indigo-600" /></div>
-                    <div>
-                      <h4 className="font-semibold text-indigo-900 text-sm">תזכורת רבעונית אקטיבית</h4>
-                      <p className="text-sm text-indigo-700/90 mt-0.5 leading-relaxed">הגיע זמן עדכון הדו"צ והזנת יתרת בנק. ודא שהזנת יתרה בלשונית "דוחות".</p>
-                    </div>
-                  </div>
-
-                  <div className={`p-4 rounded-2xl flex items-start gap-3 ring-1 ${thisMonthTasks.length ? 'bg-amber-50 ring-amber-200' : 'bg-slate-50 ring-slate-100'}`}>
-                    <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center flex-shrink-0 shadow-sm"><CalendarDays className={`w-5 h-5 ${thisMonthTasks.length ? 'text-amber-600' : 'text-slate-400'}`} /></div>
-                    <div className="min-w-0">
-                      <h4 className="font-semibold text-slate-800 text-sm">טיפולים מתוכננים החודש · {MONTHS_FULL[today.getMonth()]}</h4>
-                      {thisMonthTasks.length ? (
-                        <ul className="text-sm text-slate-600 mt-1 space-y-0.5">{thisMonthTasks.map(tk => <li key={tk.id} className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: catColor(tk.category) }}></span><span className="text-slate-400 bm-num">{tk.date.split('-')[2]}/{tk.date.split('-')[1]}</span> {tk.title}</li>)}</ul>
-                      ) : (
-                        <p className="text-sm text-slate-500 mt-0.5">אין טיפולים מתוכננים לחודש זה.</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className={`${cardBase} p-4 sm:p-5 space-y-4`}>
-                    <h3 className="font-semibold text-slate-700 flex items-center gap-2"><CalendarDays className="w-5 h-5 text-indigo-500" /> לוח טיפולים שנתי</h3>
-                    <div className="flex items-center justify-between">
-                      <button onClick={prevMonth} className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition active:scale-90"><ChevronLeft className="w-5 h-5 text-slate-600 rotate-180" /></button>
-                      <p className="font-bold text-slate-800">{MONTHS_FULL[calMonth]} {calYear}</p>
-                      <button onClick={nextMonth} className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition active:scale-90"><ChevronLeft className="w-5 h-5 text-slate-600" /></button>
-                    </div>
-                    <div className="grid grid-cols-7 gap-1 text-center">
-                      {WEEK_DAYS.map((w, i) => <div key={i} className="text-[11px] font-semibold text-slate-400 py-1">{w}</div>)}
-                      {Array.from({ length: new Date(calYear, calMonth, 1).getDay() }).map((_, i) => <div key={'b' + i}></div>)}
-                      {Array.from({ length: new Date(calYear, calMonth + 1, 0).getDate() }).map((_, i) => {
-                        const d = i + 1;
-                        const ds = ymd(calYear, calMonth, d);
-                        const dayTasks = maintenance.filter(m => m.date === ds);
-                        const cats = [...new Set(dayTasks.map(x => x.category))];
-                        const isToday = (calYear === today.getFullYear() && calMonth === today.getMonth() && d === today.getDate());
-                        return (
-                          <div key={d} className={`aspect-square rounded-xl border flex flex-col items-center justify-center gap-0.5 ${isToday ? 'bg-white border-amber-400 ring-1 ring-amber-300' : dayTasks.length ? 'bg-amber-50/70 border-amber-100' : 'bg-slate-50 border-slate-100'}`}>
-                            <span className="bm-num text-sm font-semibold text-slate-700">{d}</span>
-                            {dayTasks.length > 0 && <span className="bm-num text-[9px] leading-none text-slate-400">{dayTasks.length}</span>}
-                            <span className="flex gap-0.5 h-1.5 items-center">{cats.slice(0, 4).map((c, k) => <span key={k} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: catColor(c) }}></span>)}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1.5 justify-center pt-1">
-                      {maintCats.map(c => <span key={c.key} className="flex items-center gap-1.5 text-[11px] text-slate-500"><span className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color }}></span>{c.label}</span>)}
-                    </div>
-                    <div className="flex justify-center">
-                      <button onClick={() => setEditCats(v => !v)} className="text-xs font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1"><Pencil className="w-3.5 h-3.5" /> {editCats ? 'סיום עריכת קטגוריות' : 'עריכת קטגוריות'}</button>
-                    </div>
-                    {editCats && (
-                      <div className="bg-slate-50 rounded-2xl ring-1 ring-slate-100 p-3 space-y-2 bm-sheet">
-                        <p className="text-xs font-semibold text-slate-600">הקטגוריות של הבניין שלך</p>
-                        {maintCats.map(c => (
-                          <div key={c.key} className="flex items-center gap-2">
-                            <input type="color" value={c.color} onChange={(e) => updateCat(c.key, { color: e.target.value })} className="w-9 h-9 rounded-lg border border-slate-200 bg-white p-0.5 flex-shrink-0 cursor-pointer" />
-                            <input value={c.label} onChange={(e) => updateCat(c.key, { label: e.target.value })} className="flex-1 px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                            <button onClick={() => removeCat(c.key)} className="text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-lg transition flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-                          </div>
-                        ))}
-                        <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
-                          <input type="color" value={newCatColor} onChange={(e) => setNewCatColor(e.target.value)} className="w-9 h-9 rounded-lg border border-slate-200 bg-white p-0.5 flex-shrink-0 cursor-pointer" />
-                          <input value={newCatLabel} placeholder="שם קטגוריה חדשה" onChange={(e) => setNewCatLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addCat()} className="flex-1 px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                          <button onClick={addCat} className="bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center gap-1 flex-shrink-0"><Plus className="w-4 h-4" /></button>
-                        </div>
-                        <p className="text-[11px] text-slate-400">כל ועד מנהל את הקטגוריות של הבניין שלו באופן עצמאי.</p>
-                      </div>
-                    )}
-                    <div className="bg-slate-50 rounded-2xl ring-1 ring-slate-100 p-3 space-y-2.5">
-                      <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><Plus className="w-4 h-4 text-indigo-600" /> הוספת טיפול שנתי</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div><label className="block text-[11px] text-slate-500 mb-1">תאריך</label><input type="date" value={addDate} onChange={(e) => setAddDate(e.target.value)} className="w-full px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                        <div><label className="block text-[11px] text-slate-500 mb-1">תיאור הטיפול</label><input type="text" placeholder="לדוגמה: בדיקת מעלית" value={newMaint} onChange={(e) => setNewMaint(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addMaintenance()} className="w-full px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">קטגוריה</label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {maintCats.map(c => <button key={c.key} onClick={() => setNewMaintCat(c.key)} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${newMaintCat === c.key ? 'border-transparent text-white' : 'bg-white border-slate-200 text-slate-600'}`} style={newMaintCat === c.key ? { backgroundColor: c.color } : {}}><span className="w-2 h-2 rounded-full" style={{ backgroundColor: newMaintCat === c.key ? '#fff' : c.color }}></span>{c.label}</button>)}
-                        </div>
-                      </div>
-                      <button onClick={addMaintenance} className="w-full bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> הוסף טיפול</button>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <p className="text-sm font-semibold text-slate-700">כל הטיפולים המתוכננים</p>
-                      {maintenance.length === 0 ? (
-                        <p className="text-sm text-slate-400">אין טיפולים מתוכננים עדיין. הוסף/י טיפול למעלה.</p>
-                      ) : (
-                        [...maintenance].sort((a, b2) => (a.date || '').localeCompare(b2.date || '')).map(tk => (
-                          <div key={tk.id} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 ring-1 ring-slate-100">
-                            <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: catColor(tk.category) }}></span>
-                            <span className="bm-num text-xs text-slate-400 flex-shrink-0">{(tk.date || '').split('-').reverse().join('/')}</span>
-                            <input value={tk.title} onChange={(e) => updateMaintenance(tk.id, { title: e.target.value })} className="flex-1 min-w-0 bg-transparent text-sm text-slate-700 focus:outline-none focus:bg-slate-50 rounded px-1 py-0.5" />
-                            <button onClick={() => removeMaintenance(tk.id)} className="text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-1 rounded-lg transition flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className={`${cardBase} p-5 space-y-4`}>
-                    <div>
-                      <h3 className="font-semibold text-slate-700 flex items-center gap-2"><CalendarDays className="w-5 h-5 text-indigo-500" /> טיפולים קבועים (חוזרים)</h3>
-                      <p className="text-xs text-slate-500 mt-1 leading-relaxed">תבניות שחוזרות מעצמן — למשל ניקיון בימים קבועים, גינון בימי שני וחמישי, או בדיקת מעליות כל חצי שנה.</p>
-                    </div>
-
-                    <div className="bg-slate-50 rounded-2xl ring-1 ring-slate-100 p-3 space-y-2.5">
-                      <div><label className="block text-[11px] text-slate-500 mb-1">תיאור הטיפול</label><input type="text" placeholder="לדוגמה: ניקוי קומות" value={recurTitle} onChange={(e) => setRecurTitle(e.target.value)} className="w-full px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">קטגוריה</label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {maintCats.map(c => <button key={c.key} onClick={() => setRecurCat(c.key)} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${recurCat === c.key ? 'border-transparent text-white' : 'bg-white border-slate-200 text-slate-600'}`} style={recurCat === c.key ? { backgroundColor: c.color } : {}}><span className="w-2 h-2 rounded-full" style={{ backgroundColor: recurCat === c.key ? '#fff' : c.color }}></span>{c.label}</button>)}
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-500 mb-1">סוג חזרתיות</label>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <button onClick={() => setRecurType('weekly')} className={`py-2 rounded-lg text-xs font-medium transition ${recurType === 'weekly' ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>שבועי</button>
-                          <button onClick={() => setRecurType('biweekly')} className={`py-2 rounded-lg text-xs font-medium transition ${recurType === 'biweekly' ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>כל שבועיים</button>
-                          <button onClick={() => setRecurType('monthly')} className={`py-2 rounded-lg text-xs font-medium transition ${recurType === 'monthly' ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>כל X חודשים</button>
-                        </div>
-                      </div>
-                      {recurType !== 'monthly' ? (
-                        <div>
-                          <label className="block text-[11px] text-slate-500 mb-1">{recurType === 'biweekly' ? 'בחר/י יום (כל שבועיים)' : 'בחר/י ימים בשבוע'}</label>
-                          <div className="flex gap-1">
-                            {WEEK_DAYS.map((d, i) => <button key={i} onClick={() => toggleRecurDay(i)} className={`flex-1 aspect-square rounded-lg text-sm font-semibold transition ${recurDays.includes(i) ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{d}</button>)}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <label className="text-[11px] text-slate-500 flex-shrink-0">כל</label>
-                          <input type="number" inputMode="numeric" min="1" value={recurInterval} onChange={(e) => setRecurInterval(e.target.value)} className="bm-num w-20 px-3 py-2 text-base bg-white border border-slate-200 rounded-lg text-center focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                          <label className="text-[11px] text-slate-500">חודשים (למשל 6 = כל חצי שנה)</label>
-                        </div>
-                      )}
-                      <button onClick={addRecurring} className="w-full bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> הוסף טיפול קבוע</button>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      {recurring.length === 0 ? (
-                        <p className="text-sm text-slate-400">אין טיפולים קבועים עדיין. הוסף/י תבנית למעלה.</p>
-                      ) : (
-                        recurring.map(r => (
-                          <div key={r.id} className="flex items-center gap-2.5 bg-white rounded-lg px-3 py-2.5 ring-1 ring-slate-100">
-                            <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: catColor(r.category) }}></span>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-sm font-medium text-slate-700 truncate">{r.title}</p>
-                              <p className="text-xs text-slate-400">{recurLabel(r)}</p>
-                            </div>
-                            <button onClick={() => removeRecurring(r.id)} className="text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className={`${cardBase} p-5 space-y-4`}>
-                    <h3 className="font-semibold text-slate-700 flex items-center gap-2"><Database className="w-5 h-5 text-indigo-500" /> גיבוי, שחזור וייצוא</h3>
-                    <div>
-                      <p className="text-xs text-slate-500 mb-2">היקף הפעולה</p>
-                      {cameFromOperator ? (
-                        <div className="flex gap-2">
-                          <button onClick={() => { setBackupScope('current'); setBackupMsg(''); }} className={`flex-1 py-2 rounded-xl text-sm font-medium transition ${backupScope === 'current' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>הבניין הנוכחי</button>
-                          <button onClick={() => { setBackupScope('all'); setBackupMsg(''); }} className={`flex-1 py-2 rounded-xl text-sm font-medium transition ${backupScope === 'all' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>כל הבניינים</button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-50 ring-1 ring-slate-100 text-sm text-slate-600"><Building2 className="w-4 h-4 text-indigo-500" /> הבניין שלך: {b ? b.name : ''}</div>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <button onClick={exportJSON} className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 active:scale-95 transition"><Download className="w-4 h-4" /> גיבוי (JSON)</button>
-                      <label className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100 active:scale-95 transition cursor-pointer">
-                        <Upload className="w-4 h-4" /> שחזור מקובץ
-                        <input type="file" accept="application/json,.json" className="hidden" onChange={(e) => { importJSON(e.target.files[0]); e.target.value = ''; }} />
-                      </label>
-                      <button onClick={exportExcel} className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 active:scale-95 transition"><FileText className="w-4 h-4" /> ייצוא לאקסל</button>
-                    </div>
-                    {backupMsg && <div className="text-sm text-indigo-700 bg-indigo-50 ring-1 ring-indigo-200 px-3.5 py-2.5 rounded-xl">{backupMsg}</div>}
-                    <p className="text-[11px] text-slate-400 leading-relaxed">גיבוי JSON שומר את כל הנתונים וניתן לשחזור מלא. קובץ האקסל כולל גליונות: דירות, תשלומים, תקלות והוצאות — לצפייה והפצה בלבד. שחזור מחליף בניינים בעלי אותו מזהה.</p>
-                  </div>
-                </div>
-              )}
-
-              {isCommittee && activeTab === 'tenants' && (
-                <div className="space-y-5">
-                  <div className="px-1">
-                    <h2 className="text-xl font-bold text-slate-800">תיקיות הדירות וגבייה</h2>
-                    <p className="text-sm text-slate-500 mt-0.5">לחץ על דירה כדי לפתוח את התיקייה: דיירים, חניה והיסטוריית תשלומים.</p>
-                  </div>
-                  <div className={`${cardBase} p-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-500`}>
-                    <span className="flex items-center gap-1.5"><span className="w-3 h-1.5 rounded-full bg-emerald-500"></span> שולם</span>
-                    <span className="flex items-center gap-1.5"><span className="w-3 h-1.5 rounded-full bg-amber-400"></span> החודש (ממתין)</span>
-                    <span className="flex items-center gap-1.5"><span className="w-3 h-1.5 rounded-full bg-rose-400"></span> חוב מהעבר</span>
-                    <span className="flex items-center gap-1.5"><span className="w-3 h-1.5 rounded-full bg-slate-200"></span> עתידי</span>
-                  </div>
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <div>
-                      <p className="text-sm font-semibold text-slate-700 flex items-center gap-2"><Wallet className="w-4 h-4 text-indigo-500" /> דמי ועד חודשיים לכל הבניין</p>
-                      <p className="text-xs text-slate-500 mt-0.5">קביעת סכום אחיד לכל הדירות בבת אחת. ניתן לשנות דירה בודדת בתוך התיקייה שלה.</p>
-                    </div>
-                    <div className="flex items-stretch gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-base">₪</span>
-                        <input type="number" inputMode="numeric" placeholder="סכום לכל דירה" value={bulkFee} onChange={(e) => { setBulkFee(e.target.value); setBulkFeeMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && applyBulkFee()} className="bm-num w-full pr-8 pl-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                      </div>
-                      <button onClick={applyBulkFee} className="px-5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition flex-shrink-0">החל על כולם</button>
-                    </div>
-                    {bulkFeeMsg && <div className={`text-sm px-3.5 py-2.5 rounded-xl ring-1 ${bulkFeeMsg.includes('עודכנו') ? 'text-emerald-700 bg-emerald-50 ring-emerald-200' : 'text-rose-600 bg-rose-50 ring-rose-200'}`}>{bulkFeeMsg}</div>}
-                  </div>
-
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <div>
-                      <p className="text-sm font-semibold text-slate-700 flex items-center gap-2"><Wallet className="w-4 h-4 text-amber-500" /> גבייה מיוחדת (חד-פעמית)</p>
-                      <p className="text-xs text-slate-500 mt-0.5">גבייה נפרדת לתיקון או שדרוג (למשל שיפוץ לובי) — בנוסף לדמי הוועד החודשיים ולא במקומם.</p>
-                    </div>
-                    {!special ? (
-                      <div className="space-y-2.5">
-                        <div><label className="block text-[11px] text-slate-500 mb-1">מטרת הגבייה</label><input type="text" placeholder="לדוגמה: שדרוג מעלית" value={spTitle} onChange={(e) => setSpTitle(e.target.value)} className="w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div><label className="block text-[11px] text-slate-500 mb-1">סכום לכל דירה (₪)</label><input type="number" inputMode="numeric" value={spAmount} onChange={(e) => setSpAmount(e.target.value)} className="bm-num w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                          <div><label className="block text-[11px] text-slate-500 mb-1">תאריך יעד (לא חובה)</label><input type="date" value={spDue} onChange={(e) => setSpDue(e.target.value)} className="w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                        </div>
-                        <button onClick={createSpecial} className="w-full bg-amber-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-amber-600 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> פתח גבייה מיוחדת</button>
-                      </div>
-                    ) : (() => {
-                      const payable = apartments;
-                      const paidCount = payable.filter(a => special.paid[a.id]).length;
-                      const collected = paidCount * special.amount;
-                      const target = payable.length * special.amount;
-                      return (
-                        <div className="space-y-3">
-                          <div className="bg-amber-50 rounded-2xl ring-1 ring-amber-200 p-3.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0"><p className="font-bold text-slate-800 truncate">{special.title}</p><p className="text-xs text-slate-500 mt-0.5">₪{special.amount} לכל דירה{special.dueDate ? ' · עד ' + special.dueDate : ''}</p></div>
-                              <button onClick={() => setConfirmEndSpecial(true)} className="text-xs font-semibold text-rose-500 hover:text-rose-700 flex-shrink-0">סיים גבייה</button>
-                            </div>
-                            <div className="mt-2.5 pt-2.5 border-t border-amber-200/70 flex items-center justify-between text-sm">
-                              <span className="text-slate-600">שילמו: <span className="bm-num font-bold text-emerald-600">{paidCount}/{payable.length}</span></span>
-                              <span className="text-slate-600">נגבה: <span className="bm-num font-bold text-emerald-600">₪{collected}</span> / ₪{target}</span>
-                            </div>
-                          </div>
-                          <div className="space-y-1.5">
-                            {payable.map(a => (
-                              <div key={a.id} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 ring-1 ring-slate-100">
-                                <button onClick={() => toggleSpecialPaid(a.id)} className={`w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 transition ${special.paid[a.id] ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-300'}`}><CheckCircle2 className="w-4 h-4" /></button>
-                                <span className="text-sm text-slate-700 flex-1 min-w-0 truncate">דירה {a.number} · {a.residents[0]?.name || 'ללא שם'}</span>
-                                {special.paid[a.id]
-                                  ? <span className="text-xs font-semibold text-emerald-600 flex-shrink-0">שולם ✓</span>
-                                  : <a href={specialWaLink(a)} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg hover:bg-emerald-100 transition flex-shrink-0">בקשה בוואטסאפ</a>}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                  {confirmEndSpecial && (
-                    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-40 p-4" onClick={() => setConfirmEndSpecial(false)}>
-                      <div className="bg-white rounded-3xl shadow-2xl max-w-xs w-full p-5 space-y-3 bm-sheet text-center" onClick={(e) => e.stopPropagation()}>
-                        <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center mx-auto"><Trash2 className="w-6 h-6 text-rose-500" /></div>
-                        <h3 className="font-bold text-slate-800">לסיים את הגבייה המיוחדת?</h3>
-                        <p className="text-sm text-slate-500 leading-relaxed">הגבייה ורישום מי ששילם יימחקו. דמי הוועד החודשיים לא מושפעים.</p>
-                        <div className="flex gap-2 pt-1">
-                          <button onClick={() => setConfirmEndSpecial(false)} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition">ביטול</button>
-                          <button onClick={endSpecial} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 active:scale-95 transition">סיים גבייה</button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <p className="text-sm font-semibold text-slate-600">הוספת דירה</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-[6rem_1fr_auto] gap-2.5">
-                      <input type="number" inputMode="numeric" placeholder="מס׳ דירה" value={newApt.number} onChange={(e) => setNewApt({ ...newApt, number: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && handleAddApt()} className={inputBase} />
-                      <input type="text" placeholder="שם בעל הדירה" value={newApt.name} onChange={(e) => setNewApt({ ...newApt, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && handleAddApt()} className={inputBase} />
-                      <button onClick={handleAddApt} className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> הוסף</button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {apartments.map((apt) => {
-                      const paidNow = apt.payments[CURRENT_MONTH] != null;
-                      return (
-                        <div key={apt.id} onClick={() => setSelectedId(apt.id)} className={`${cardBase} p-4 cursor-pointer hover:ring-indigo-200 transition`}>
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-11 h-11 rounded-2xl bg-indigo-50 flex items-center justify-center flex-shrink-0 relative">
-                                <Folder className="w-6 h-6 text-indigo-500" />
-                                <span className="absolute -bottom-1 -left-1 bg-white rounded-md px-1 text-[10px] font-bold text-indigo-600 ring-1 ring-indigo-100">{apt.number}</span>
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 min-w-0"><p className="font-semibold text-slate-800 truncate">{apt.residents[0]?.name || 'ללא שם'}</p>{apt.residents.some(r => r.committee) && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 flex-shrink-0">ועד</span>}</div>
-                                <p className="text-xs text-slate-400">דירה {apt.number} · קומה {apt.floor || '—'} · {apt.residents.length} דיירים</p>
-                              </div>
-                            </div>
-                            {apt.exempt ? (
-                              <span className="px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-indigo-100 text-indigo-700 flex-shrink-0"><ShieldCheck className="w-3.5 h-3.5" /> פטור</span>
-                            ) : (
-                              <button onClick={(e) => { e.stopPropagation(); togglePaidCard(apt); }} className={`px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition active:scale-95 flex-shrink-0 ${paidNow ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
-                                {paidNow ? <React.Fragment><CheckCircle2 className="w-3.5 h-3.5" /> שולם</React.Fragment> : <React.Fragment><AlertCircle className="w-3.5 h-3.5" /> לא שולם</React.Fragment>}
-                              </button>
-                            )}
-                          </div>
-                          {apt.exempt ? (
-                            <div className="mt-3.5 flex items-center gap-2 text-xs text-indigo-600 bg-indigo-50 rounded-xl px-3 py-2"><ShieldCheck className="w-4 h-4 flex-shrink-0" /> דירה פטורה מדמי ועד — ללא מעקב תשלומים</div>
-                          ) : (
-                            <div className="mt-3.5">
-                              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
-                                <span>מעקב תשלומים {YEAR}</span>
-                                <span className="bm-num">{Object.keys(apt.payments).filter(k => k.startsWith(YEAR)).length}/12 חודשים</span>
-                              </div>
-                              <MonthStrip payments={apt.payments} />
-                            </div>
-                          )}
-                          <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                            <span className={`text-sm font-medium ${apt.exempt ? 'text-indigo-600' : aptDebt(apt) > 0 ? 'text-rose-600' : 'text-slate-400'}`}>{apt.exempt ? 'פטור מדמי ועד' : aptDebt(apt) > 0 ? <span className="bm-num">חוב ₪{aptDebt(apt)}</span> : 'ללא חוב'}</span>
-                            <div className="flex items-center gap-3">
-                              <button onClick={(e) => { e.stopPropagation(); setConfirmDeleteApt(apt.id); }} className="text-xs text-rose-400 font-medium flex items-center gap-1 hover:text-rose-600 transition"><Trash2 className="w-3.5 h-3.5" /> מחק</button>
-                              <span className="text-xs text-indigo-500 font-medium flex items-center gap-0.5">פתח תיקייה <ChevronLeft className="w-4 h-4" /></span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {confirmDeleteApt != null && (() => {
-                    const ap = apartments.find(a => a.id === confirmDeleteApt);
-                    return (
-                      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-40 p-4" onClick={() => setConfirmDeleteApt(null)}>
-                        <div className="bg-white rounded-3xl shadow-2xl max-w-xs w-full p-5 space-y-3 bm-sheet text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center mx-auto"><Trash2 className="w-6 h-6 text-rose-500" /></div>
-                          <h3 className="font-bold text-slate-800">למחוק את דירה {ap ? ap.number : ''}?</h3>
-                          <p className="text-sm text-slate-500 leading-relaxed">כל הנתונים של הדירה — דיירים, תשלומים וחשבונות — יימחקו לצמיתות. לא ניתן לשחזר.</p>
-                          <div className="flex gap-2 pt-1">
-                            <button onClick={() => setConfirmDeleteApt(null)} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition">ביטול</button>
-                            <button onClick={() => removeApt(confirmDeleteApt)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 active:scale-95 transition">מחק דירה</button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {isCommittee && activeTab === 'tickets' && (
-                <div className="space-y-5">
-                  <div className="px-1">
-                    <h2 className="text-xl font-bold text-slate-800">דיווח ומעקב תקלות</h2>
-                    <p className="text-sm text-slate-500 mt-0.5">כפתור העין קובע אם התקלה גלויה לדיירים.</p>
-                  </div>
-                  <div className={`${cardBase} p-4`}>
-                    <div className="flex flex-col sm:flex-row gap-2.5">
-                      <input type="text" placeholder="תיאור תקלה חדשה..." value={newTicket.title} onChange={(e) => setNewTicket({ title: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && handleAddTicket()} className={`${inputBase} flex-1`} />
-                      <button onClick={handleAddTicket} className="bg-amber-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-amber-600 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> פתח תקלה</button>
-                    </div>
-                  </div>
-                  <div className="space-y-3">
-                    {tickets.map((ticket) => (
-                      <div key={ticket.id} className={`${cardBase} p-4`}>
-                        <div className="flex justify-between items-start gap-3">
-                          <div className="space-y-1.5 min-w-0 flex-1">
-                            {editTicketId === ticket.id ? (
-                              <div className="flex items-center gap-2">
-                                <input value={editTicketTitle} autoFocus onChange={(e) => setEditTicketTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && saveEditTicket()} className="flex-1 min-w-0 px-3 py-2 text-base bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                                <button onClick={saveEditTicket} className="px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition flex-shrink-0">שמור</button>
-                                <button onClick={() => { setEditTicketId(null); setEditTicketTitle(''); }} className="px-2 py-2 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100 transition flex-shrink-0">ביטול</button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-2">
-                                <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${ticket.status === 'טופל' ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
-                                <h4 className="font-semibold text-slate-700 truncate">{ticket.title}</h4>
-                                {ticket.reportedBy === 'resident' && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 flex-shrink-0">{ticket.reportedByName || 'דווח ע"י דייר'}</span>}
-                              </div>
-                            )}
-                            <div className="text-xs text-slate-400 flex flex-wrap gap-x-3 gap-y-1 pr-4">
-                              <span>דווח: {ticket.createdDate}</span>
-                              {ticket.resolvedDate && <span>טופל: {ticket.resolvedDate}</span>}
-                              {ticket.resolvedHours && <span className="text-emerald-600 font-medium">זמן טיפול: {ticket.resolvedHours} שעות</span>}
-                            </div>
-                          </div>
-                          {ticket.status !== 'טופל' && editTicketId !== ticket.id && (
-                            <button onClick={() => handleResolveTicket(ticket.id)} className="bg-emerald-50 text-emerald-600 px-3.5 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-100 active:scale-95 transition flex-shrink-0">סמן כטופל</button>
-                          )}
-                          {ticket.status === 'טופל' && editTicketId !== ticket.id && (
-                            <button onClick={() => reopenTicket(ticket.id)} className="bg-amber-50 text-amber-600 px-3.5 py-2 rounded-xl text-xs font-semibold hover:bg-amber-100 active:scale-95 transition flex-shrink-0">פתח מחדש</button>
-                          )}
-                        </div>
-                        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
-                          <span className={`text-xs font-medium flex items-center gap-1.5 ${ticket.public ? 'text-emerald-600' : 'text-slate-400'}`}>
-                            {ticket.public ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                            {ticket.public ? 'גלוי לדיירים' : 'מוסתר מהדיירים'}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button onClick={() => setOpenStepsId(openStepsId === ticket.id ? null : ticket.id)} className={`text-xs font-semibold px-2 py-1.5 rounded-lg transition ${openStepsId === ticket.id ? 'bg-indigo-600 text-white' : 'text-indigo-600 hover:bg-indigo-50'}`}>שלבי התקדמות{(ticket.steps || []).length > 0 ? ' (' + ticket.steps.length + ')' : ''}</button>
-                            <button onClick={() => toggleTicketPublic(ticket.id)} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 px-2 py-1.5 rounded-lg hover:bg-indigo-50 transition">{ticket.public ? 'הסתר' : 'פרסם'}</button>
-                            <button onClick={() => startEditTicket(ticket)} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition"><Pencil className="w-4 h-4" /></button>
-                            <button onClick={() => setConfirmDeleteTicket(ticket.id)} className="w-8 h-8 flex items-center justify-center text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"><Trash2 className="w-4 h-4" /></button>
-                          </div>
-                        </div>
-                        {(ticket.steps || []).length > 0 && (
-                          <div className="mt-3 pr-1 space-y-2.5">
-                            {ticket.steps.map((st, si) => (
-                              <div key={st.id} className="flex gap-2.5">
-                                <div className="flex flex-col items-center flex-shrink-0">
-                                  <div className={`w-2.5 h-2.5 rounded-full ${si === ticket.steps.length - 1 ? 'bg-indigo-600' : 'bg-slate-300'}`}></div>
-                                  {si < ticket.steps.length - 1 && <div className="w-px flex-1 bg-slate-200 my-0.5"></div>}
-                                </div>
-                                <div className="flex-1 min-w-0 -mt-1 pb-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-sm font-semibold text-slate-700">{st.title}</span>
-                                    <div className="flex items-center gap-1.5 flex-shrink-0"><span className="text-[11px] text-slate-400 bm-num">{st.date}</span><button onClick={() => removeTicketStep(ticket.id, st.id)} className="text-rose-300 hover:text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button></div>
-                                  </div>
-                                  {st.note && <p className="text-xs text-slate-500 mt-0.5">{st.note}</p>}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {openStepsId === ticket.id && (
-                          <div className="mt-3 bg-slate-50 rounded-2xl ring-1 ring-slate-100 p-3 space-y-2.5">
-                            <p className="text-xs font-semibold text-slate-600">הוסף שלב מהיר:</p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {TICKET_STAGES.map(stage => <button key={stage} onClick={() => addTicketStep(ticket.id, stage, '')} className="text-xs font-medium bg-white border border-slate-200 text-slate-600 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 transition">+ {stage}</button>)}
-                            </div>
-                            <div className="pt-1 border-t border-slate-200 space-y-2">
-                              <p className="text-xs font-semibold text-slate-600">או עדכון חופשי:</p>
-                              <input type="text" placeholder="לדוגמה: הטכנאי יגיע ביום רביעי בבוקר" value={newStepText} onChange={(e) => setNewStepText(e.target.value)} className="w-full px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                              <div className="flex items-center gap-2">
-                                <input type="date" value={newStepDate} onChange={(e) => setNewStepDate(e.target.value)} className="flex-1 min-w-0 px-3 py-2 text-base bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                                <button onClick={() => newStepText.trim() && addTicketStep(ticket.id, 'עדכון', newStepText.trim())} className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex-shrink-0">הוסף עדכון</button>
-                              </div>
-                            </div>
-                            <p className="text-[11px] text-slate-400 leading-relaxed">כשהתקלה גלויה לדיירים, הם יראו את שלבי ההתקדמות ותג "חדש" על עדכון שטרם צפו בו.</p>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {confirmDeleteTicket != null && (() => {
-                    const tk = tickets.find(x => x.id === confirmDeleteTicket);
-                    return (
-                      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-40 p-4" onClick={() => setConfirmDeleteTicket(null)}>
-                        <div className="bg-white rounded-3xl shadow-2xl max-w-xs w-full p-5 space-y-3 bm-sheet text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="w-12 h-12 rounded-2xl bg-rose-50 flex items-center justify-center mx-auto"><Trash2 className="w-6 h-6 text-rose-500" /></div>
-                          <h3 className="font-bold text-slate-800">למחוק את התקלה?</h3>
-                          <p className="text-sm text-slate-500 leading-relaxed">{tk ? '"' + tk.title + '"' : ''} תימחק לצמיתות ולא ניתן לשחזר.</p>
-                          <div className="flex gap-2 pt-1">
-                            <button onClick={() => setConfirmDeleteTicket(null)} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition">ביטול</button>
-                            <button onClick={() => removeTicket(confirmDeleteTicket)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 active:scale-95 transition">מחק</button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {isCommittee && activeTab === 'expenses' && (
-                <div className="space-y-5">
-                  <h2 className="text-xl font-bold text-slate-800 px-1">הוצאות וקבלות</h2>
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <p className="text-sm font-semibold text-slate-600">תיעוד הוצאה חדשה</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">תיאור ההוצאה</label><input type="text" placeholder="לדוגמה: חברת חשמל" value={newExpense.description} onChange={(e) => setNewExpense({ ...newExpense, description: e.target.value })} className={inputBase} /></div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">סכום (₪)</label><input type="number" inputMode="numeric" placeholder="סכום" value={newExpense.amount} onChange={(e) => setNewExpense({ ...newExpense, amount: e.target.value })} className={inputBase} /></div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">קטגוריה</label>
-                        <select value={newExpense.category} onChange={(e) => setNewExpense({ ...newExpense, category: e.target.value })} className={inputBase}>
-                          <option value="">בחר קטגוריה</option><option value="מעלית">מעלית</option><option value="חשמל">חשמל</option><option value="גינון">גינון</option><option value="תחזוקה">תחזוקה כללית</option>
-                        </select>
-                      </div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">סוג הוצאה</label>
-                        <select value={newExpense.type} onChange={(e) => setNewExpense({ ...newExpense, type: e.target.value })} className={inputBase}>
-                          <option value="קבוע">קבוע</option><option value="מזדמן">מזדמן</option>
-                        </select>
-                      </div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">אמצעי תשלום</label>
-                        <select value={newExpense.payMethod} onChange={(e) => setNewExpense({ ...newExpense, payMethod: e.target.value })} className={inputBase}>
-                          <option value="ה.בנקאית">העברה בנקאית</option><option value="אשראי">אשראי</option><option value="מזומן">מזומן</option><option value="צ'ק">צ'ק</option>
-                        </select>
-                      </div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">הערות</label><input type="text" placeholder="הערה (לא חובה)" value={newExpense.notes} onChange={(e) => setNewExpense({ ...newExpense, notes: e.target.value })} className={inputBase} /></div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">צילום חשבונית / קובץ</label>
-                        <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 border-2 border-dashed border-slate-200 rounded-xl text-sm text-slate-500 bg-slate-50 cursor-pointer hover:bg-slate-100 transition">
-                          <Upload className="w-4 h-4 text-slate-400" /><span className="truncate">{newExpense.invoiceName || 'העלאת קובץ'}</span>
-                          <input type="file" className="hidden" onChange={(e) => setNewExpense({ ...newExpense, invoiceName: e.target.files[0]?.name || '' })} />
-                        </label>
-                      </div>
-                    </div>
-                    <button onClick={handleAddExpense} className="w-full sm:w-auto bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition">שמור הוצאה</button>
-                  </div>
-                  <div className={`${cardBase} overflow-hidden`}>
-                    <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-100 font-semibold text-slate-700 text-sm">הוצאות מתועדות ברבעון</div>
-                    <div className="divide-y divide-slate-100">
-                      {expenses.map((expense) => (
-                        <div key={expense.id} className="p-4 flex justify-between items-center flex-wrap gap-y-2 gap-x-4 text-sm hover:bg-slate-50/60 transition">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-700">{expense.description}</p>
-                            <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-                              <span className="inline-block bg-slate-100 text-slate-500 text-xs px-2 py-0.5 rounded-full">{expense.category}</span>
-                              <span className={`inline-block text-xs px-2 py-0.5 rounded-full ${expense.type === 'מזדמן' ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>{expense.type || 'קבוע'}</span>
-                              <span className="inline-block bg-blue-50 text-blue-600 text-xs px-2 py-0.5 rounded-full">{expense.payMethod || 'ה.בנקאית'}</span>
-                              {expense.notes && <span className="inline-block text-xs text-slate-400">· {expense.notes}</span>}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-4 flex-wrap">
-                            <span className="text-slate-400 text-xs bm-num">{expense.date}</span>
-                            <span className="bm-num font-bold text-rose-600">₪{expense.amount}</span>
-                            <div className="flex items-center gap-1.5 text-xs text-indigo-600 bg-indigo-50 px-2.5 py-1.5 rounded-lg ring-1 ring-indigo-100 cursor-pointer"><FileText className="w-3.5 h-3.5" /><span className="max-w-[110px] truncate">{expense.invoiceName}</span></div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {isCommittee && activeTab === 'reports' && (
-                <div className="space-y-5">
-                  <h2 className="text-xl font-bold text-slate-800 px-1">דוח רבעוני שקוף לשכנים</h2>
-                  <div className={`${cardBase} p-5 space-y-4`}>
-                    <h3 className="font-semibold text-slate-700 flex items-center gap-2"><DollarSign className="w-5 h-5 text-amber-500" /> יתרת הבנק בפועל (לאימות)</h3>
-                    <p className="text-xs text-slate-500 leading-relaxed">המערכת מחשבת יתרה אוטומטית (פתיחה + גבייה − הוצאות). הזן/י כאן את היתרה האמיתית בבנק לסוף הרבעון — היא תושווה למחושבת לפני שיתוף עם הדיירים.</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 sm:items-end">
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">רבעון</label>
-                        <select value={newBalance.quarter} onChange={(e) => setNewBalance({ ...newBalance, quarter: e.target.value })} className={inputBase}>
-                          <option value="Q1-2026">רבעון א' (Q1 - 2026)</option><option value="Q2-2026">רבעון ב' (Q2 - 2026)</option><option value="Q3-2026">רבעון ג' (Q3 - 2026)</option><option value="Q4-2026">רבעון ד' (Q4 - 2026)</option>
-                        </select>
-                      </div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">יתרה בפועל בבנק (₪)</label><input type="number" inputMode="numeric" placeholder="לדוגמה: 5200" value={newBalance.balance} onChange={(e) => setNewBalance({ ...newBalance, balance: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && handleAddBalance()} className={inputBase} /></div>
-                      <button onClick={handleAddBalance} className="bg-slate-800 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-900 active:scale-95 transition">שמור יתרה</button>
-                    </div>
-                    {balanceUpdated && (<div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-3.5 py-2.5 rounded-xl"><CheckCircle2 className="w-4 h-4" /> היתרה הרבעונית עודכנה בהצלחה!</div>)}
-                  </div>
-                  <div className={`${cardBase} p-5 sm:p-6 space-y-4`}>
-                    <div className="border-b border-slate-100 pb-3"><h3 className="font-bold text-slate-800 text-lg">תצוגה מקדימה לקבוצת הבניין</h3><p className="text-xs text-slate-400 mt-1 leading-relaxed">פרטיות מלאה — ללא מספרי דירות וללא שמות דיירים חייבים.</p></div>
-                    <div className="bg-slate-50 p-4 rounded-2xl text-sm text-slate-700 space-y-2.5 ring-1 ring-slate-200">
-                      <p className="font-bold border-b border-slate-200 pb-2 text-center text-slate-800">סיכום כספי רבעוני · {newBalance.quarter}</p>
-                      {(() => {
-                        const qd = buildQuarterData();
-                        if (quarterIsFuture(newBalance.quarter)) return (<div className="text-center text-slate-400 text-sm py-6">הרבעון טרם התחיל — אין עדיין נתונים להצגה.</div>);
-                        return (
-                          <div className="space-y-2 pt-1">
-                            <div className="flex justify-between"><span className="text-slate-500">יתרת פתיחה (מרבעון קודם)</span><span className="bm-num font-bold text-slate-500">₪{qd.opening}</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">סך גבייה שהתקבלה ברבעון</span><span className="bm-num font-bold text-emerald-600">+₪{qd.collected}</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">פחות הוצאות</span><span className="bm-num font-bold text-rose-600">−₪{qd.totalExp}</span></div>
-                            {qd.spCollected > 0 && <div className="flex justify-between"><span className="text-slate-500">גבייה מיוחדת שנגבתה{qd.spTitle ? ' (' + qd.spTitle + ')' : ''} · {qd.spPaidCount} דיירים</span><span className="bm-num font-bold text-emerald-600">+₪{qd.spCollected}</span></div>}
-                            <div className="flex justify-between border-t border-slate-200 pt-2"><span className="text-slate-700 font-semibold">יתרה מחושבת בבנק</span><span className="bm-num font-bold text-emerald-600">₪{qd.computed}</span></div>
-                            <div className="flex justify-between text-xs pt-1"><span className="text-slate-400">חוב שלא שולם (מצטבר · {qd.debtorsQ.length} דיירים)</span><span className="bm-num font-semibold text-rose-500">−₪{qd.totalDebt}</span></div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button onClick={downloadQuarterlyReport} className="w-full bg-gradient-to-l from-emerald-500 to-emerald-600 text-white px-5 py-3 rounded-xl text-sm font-semibold hover:from-emerald-600 hover:to-emerald-700 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"><FileText className="w-4 h-4" /> דוח מפורט להדפסה</button>
-                      <button onClick={downloadQuarterlyExcel} className="w-full bg-gradient-to-l from-indigo-500 to-indigo-600 text-white px-5 py-3 rounded-xl text-sm font-semibold hover:from-indigo-600 hover:to-indigo-700 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"><Download className="w-4 h-4" /> ייצוא לאקסל</button>
-                    </div>
-                    {reportMsg && <div className="text-sm text-indigo-700 bg-indigo-50 ring-1 ring-indigo-200 px-3.5 py-2.5 rounded-xl">{reportMsg}</div>}
-                    <p className="text-[11px] text-slate-400 leading-relaxed">הדוח המפורט כולל טבלת הוצאות מקובצת לפי חודש עם סיכומי ביניים, סיכום כספי, ופירוט חייבים (לשימוש הוועד). התצוגה לדיירים נשארת אנונימית.</p>
-                  </div>
-
-                  <div className={`${cardBase} p-5 space-y-3`}>
-                    <h3 className="font-semibold text-slate-700 flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-indigo-500" /> אימות ושיתוף עם הדיירים</h3>
-                    {(() => {
-                      const qd = buildQuarterData();
-                      if (quarterIsFuture(newBalance.quarter)) return (<div className="text-sm text-slate-400 text-center py-2">הרבעון טרם התחיל — אין מה לאמת או לשתף עדיין.</div>);
-                      const hasActual = qd.actual != null;
-                      const gap = hasActual ? qd.actual - qd.computed : 0;
-                      const match = hasActual && gap === 0;
-                      return (
-                        <div className="space-y-3">
-                          <div className="bg-slate-50 rounded-2xl ring-1 ring-slate-100 p-3.5 space-y-2 text-sm">
-                            <div className="flex justify-between"><span className="text-slate-500">יתרה מחושבת</span><span className="bm-num font-bold text-slate-700">₪{qd.computed}</span></div>
-                            <div className="flex justify-between"><span className="text-slate-500">יתרה בפועל בבנק</span><span className="bm-num font-bold text-slate-700">{hasActual ? '₪' + qd.actual : 'טרם הוזן'}</span></div>
-                            {hasActual && !match && <div className="flex justify-between border-t border-slate-200 pt-2"><span className="text-rose-600 font-semibold">פער</span><span className="bm-num font-bold text-rose-600">{gap > 0 ? '+' : ''}₪{gap}</span></div>}
-                          </div>
-                          {!hasActual ? (
-                            <div className="flex items-start gap-2 text-sm text-amber-700 bg-amber-50 ring-1 ring-amber-200 px-3.5 py-2.5 rounded-xl"><AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> הזן/י את היתרה בפועל בבנק (בכרטיס למעלה) עבור {newBalance.quarter} כדי לאמת לפני שיתוף.</div>
-                          ) : match ? (
-                            <React.Fragment>
-                              <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 px-3.5 py-2.5 rounded-xl"><CheckCircle2 className="w-4 h-4 flex-shrink-0" /> היתרות תואמות — ניתן לשתף עם הדיירים.</div>
-                              {!visibility.finance
-                                ? <button onClick={shareFinance} className="w-full bg-emerald-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-emerald-700 active:scale-[0.98] transition">שתף סיכום עם הדיירים</button>
-                                : <div className="flex items-center justify-between gap-2 bg-white ring-1 ring-emerald-200 rounded-xl px-3.5 py-2.5"><span className="text-sm text-emerald-700 font-medium flex items-center gap-1.5"><Eye className="w-4 h-4" /> משותף עם הדיירים</span><button onClick={() => setVisibility(v => ({ ...v, finance: false }))} className="text-xs font-semibold text-slate-500 hover:text-rose-600">הפסק שיתוף</button></div>}
-                            </React.Fragment>
-                          ) : (
-                            <React.Fragment>
-                              <div className="flex items-start gap-2 text-sm text-rose-700 bg-rose-50 ring-1 ring-rose-200 px-3.5 py-2.5 rounded-xl"><AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> יש פער בין המחושב לבנק. בדוק/י את התשלומים וההוצאות שהוזנו, או אשר/י ידנית לשיתוף בכל זאת.</div>
-                              {!visibility.finance
-                                ? <button onClick={shareFinance} className="w-full bg-rose-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-rose-700 active:scale-[0.98] transition">אשר פער ושתף בכל זאת</button>
-                                : <div className="flex items-center justify-between gap-2 bg-white ring-1 ring-amber-200 rounded-xl px-3.5 py-2.5"><span className="text-sm text-amber-700 font-medium flex items-center gap-1.5"><Eye className="w-4 h-4" /> משותף (עם פער מאושר)</span><button onClick={() => setVisibility(v => ({ ...v, finance: false }))} className="text-xs font-semibold text-slate-500 hover:text-rose-600">הפסק שיתוף</button></div>}
-                            </React.Fragment>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  {savedReports.length > 0 && (
-                    <div className={`${cardBase} p-5 space-y-3`}>
-                      <h3 className="font-semibold text-slate-700 flex items-center gap-2"><FileText className="w-5 h-5 text-indigo-500" /> היסטוריית דוחות</h3>
-                      <p className="text-xs text-slate-500">דוחות סיכום שנשמרו אוטומטית בעת שיתוף עם הדיירים.</p>
-                      <div className="space-y-2">
-                        {[...savedReports].sort((a, b) => b.quarter.localeCompare(a.quarter)).map(r => (
-                          <div key={r.quarter} className="bg-slate-50 rounded-2xl ring-1 ring-slate-100 p-3.5 space-y-1.5">
-                            <div className="flex items-center justify-between"><span className="font-semibold text-slate-800">{r.quarter}</span><span className="text-[11px] text-slate-400">נשמר {r.date}</span></div>
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs pt-1">
-                              <div className="flex justify-between"><span className="text-slate-500">פתיחה</span><span className="bm-num text-slate-600">₪{r.opening}</span></div>
-                              <div className="flex justify-between"><span className="text-slate-500">גבייה</span><span className="bm-num text-emerald-600">₪{r.collected}</span></div>
-                              <div className="flex justify-between"><span className="text-slate-500">הוצאות</span><span className="bm-num text-rose-600">₪{r.totalExp}</span></div>
-                              {r.spCollected > 0 && <div className="flex justify-between"><span className="text-slate-500">גבייה מיוחדת</span><span className="bm-num text-emerald-600">₪{r.spCollected}</span></div>}
-                              <div className="flex justify-between"><span className="text-slate-500">חוב מצטבר</span><span className="bm-num text-rose-500">₪{r.totalDebt}</span></div>
-                              <div className="flex justify-between font-semibold col-span-2 border-t border-slate-200 pt-1.5 mt-0.5"><span className="text-slate-700">יתרה מחושבת</span><span className="bm-num text-emerald-600">₪{r.computed}</span></div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {isCommittee && activeTab === 'publish' && (
-                <div className="space-y-5">
-                  <div className="px-1">
-                    <h2 className="text-xl font-bold text-slate-800">פרסום לדיירים</h2>
-                    <p className="text-sm text-slate-500 mt-0.5">קבע מה הדיירים רואים כשהם נכנסים למערכת.</p>
-                  </div>
-
-                  {/* ניהול חברי ועד מורשים (Google) */}
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <div>
-                      <h3 className="font-semibold text-slate-700 flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-indigo-500" /> חברי ועד מורשים</h3>
-                      <p className="text-xs text-slate-500 mt-1 leading-relaxed">רק כתובות המייל ברשימה יוכלו להיכנס כוועד (עם חשבון Google). הוסף/י את עצמך ואת שאר חברי הוועד.</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <input type="email" dir="ltr" placeholder="name@gmail.com" value={newAllowedEmail} onChange={(e) => { setNewAllowedEmail(e.target.value); setAllowedMsg(''); }} onKeyDown={(e) => e.key === 'Enter' && addAllowedEmail()} className="flex-1 min-w-0 px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                      <button onClick={addAllowedEmail} className="bg-indigo-600 text-white px-4 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex-shrink-0">הוסף</button>
-                    </div>
-                    {allowedMsg && <p className={`text-xs ${allowedMsg.includes('נוסף') ? 'text-emerald-600' : 'text-rose-500'}`}>{allowedMsg}</p>}
-                    <div className="space-y-1.5">
-                      {allowedEmails.length === 0 ? (
-                        <p className="text-sm text-slate-400">אין עדיין מורשים. הוסף/י את המייל שלך למעלה.</p>
-                      ) : allowedEmails.map(em => (
-                        <div key={em} className="flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2 ring-1 ring-slate-100">
-                          <span className="text-sm text-slate-700 truncate" dir="ltr">{em}</span>
-                          <button onClick={() => removeAllowedEmail(em)} className="text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">שים/י לב: החסימה האמיתית נאכפת ב-Firestore Security Rules (ראה/י הנחיות). הרשימה כאן קובעת מי מורשה.</p>
-                  </div>
-
-                  {/* הגדרות בניין בסיסיות */}
-                  {b && (
-                    <div className={`${cardBase} p-4 space-y-3`}>
-                      <h3 className="font-semibold text-slate-700 flex items-center gap-2"><Building2 className="w-5 h-5 text-indigo-500" /> פרטי הבניין</h3>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1">שם / כתובת הבניין</label><input value={b.name || ''} onChange={(e) => updateBuilding(b.id, { name: e.target.value })} className={inputBase} /></div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1">קוד כניסה לדיירים</label><input value={b.residentCode || ''} onChange={(e) => updateBuilding(b.id, { residentCode: e.target.value })} className={inputBase} /></div>
-                      <p className="text-[11px] text-slate-400">קוד הדיירים משמש את הדיירים לכניסה לצפייה (ללא חשבון Google).</p>
-                    </div>
-                  )}
-
-                  {/* פרטי גבייה / תמחור (לתצוגה לדיירים) */}
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <div>
-                      <h3 className="font-semibold text-slate-700 flex items-center gap-2"><Wallet className="w-5 h-5 text-emerald-500" /> פרטי תשלום לדיירים</h3>
-                      <p className="text-xs text-slate-500 mt-1">הפרטים שיוצגו לדיירים במסך התשלום (העברה בנקאית / Bit / PayBox).</p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div><label className="block text-[11px] text-slate-500 mb-1">דמי ועד חודשיים (₪)</label><input type="number" inputMode="numeric" value={billing.monthlyFee} onChange={(e) => { setBilling({ ...billing, monthlyFee: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">שם המקבל</label><input value={billing.payee} onChange={(e) => { setBilling({ ...billing, payee: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">בנק</label><input value={billing.bank} onChange={(e) => { setBilling({ ...billing, bank: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">סניף</label><input value={billing.branch} onChange={(e) => { setBilling({ ...billing, branch: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">מספר חשבון</label><input value={billing.account} onChange={(e) => { setBilling({ ...billing, account: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">טלפון ל-Bit</label><input inputMode="tel" value={billing.bitPhone} onChange={(e) => { setBilling({ ...billing, bitPhone: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">טלפון ל-PayBox</label><input inputMode="tel" value={billing.payboxPhone} onChange={(e) => { setBilling({ ...billing, payboxPhone: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                      <div><label className="block text-[11px] text-slate-500 mb-1">וואטסאפ לתיאום</label><input inputMode="tel" value={billing.whatsapp} onChange={(e) => { setBilling({ ...billing, whatsapp: e.target.value }); setBillingMsg(''); }} className={inputBase} /></div>
-                    </div>
-                    <button onClick={saveBillingSettings} className="w-full bg-emerald-600 text-white py-2.5 rounded-xl text-sm font-semibold hover:bg-emerald-700 active:scale-95 transition">שמור פרטי תשלום</button>
-                    {billingMsg && <p className="text-xs text-emerald-600 text-center">{billingMsg}</p>}
-                  </div>
-
-                  <div className={`${cardBase} p-4 space-y-1`}>
-                    <h3 className="font-semibold text-slate-700 mb-2">מה הדיירים רואים</h3>
-                    {[
-                      { key: 'faults', title: 'מצב תקלות', desc: 'תקלות שסומנו כגלויות בלבד' },
-                      { key: 'finance', title: 'סיכום כספי אנונימי', desc: 'יתרה, הוצאות וחובות — ללא שמות' },
-                      { key: 'expenses', title: 'פירוט הוצאות', desc: 'רשימת ההוצאות של הבניין' },
-                    ].map(row => (
-                      <div key={row.key} className="flex items-center justify-between py-3 border-b border-slate-100 last:border-0">
-                        <div className="min-w-0 pl-3"><p className="font-medium text-slate-700 text-sm">{row.title}</p><p className="text-xs text-slate-400">{row.desc}</p></div>
-                        <Toggle on={visibility[row.key]} onClick={() => toggleVisibility(row.key)} />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <h3 className="font-semibold text-slate-700 flex items-center gap-2"><Megaphone className="w-4 h-4 text-indigo-500" /> הודעה חדשה לדיירים</h3>
-                    <input type="text" placeholder="כותרת ההודעה" value={newAnn.title} onChange={(e) => setNewAnn({ ...newAnn, title: e.target.value })} className={inputBase} />
-                    <textarea rows="3" placeholder="תוכן ההודעה..." value={newAnn.body} onChange={(e) => setNewAnn({ ...newAnn, body: e.target.value })} className={`${inputBase} resize-none`}></textarea>
-                    <button onClick={addAnnouncement} className="w-full sm:w-auto bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> פרסם לדיירים</button>
-                  </div>
-
-                  <div className="space-y-3">
-                    <h3 className="font-semibold text-slate-700 px-1 text-sm">הודעות שפורסמו ({announcements.length})</h3>
-                    {announcements.map(a => (
-                      <div key={a.id} className={`${cardBase} p-4 flex justify-between items-start gap-3`}>
-                        <div className="min-w-0"><p className="font-semibold text-slate-800">{a.title}</p>{a.body && <p className="text-sm text-slate-500 mt-1 leading-relaxed">{a.body}</p>}<p className="text-xs text-slate-400 mt-2">{a.date}</p></div>
-                        <button onClick={() => removeAnnouncement(a.id)} className="text-rose-400 hover:text-rose-600 hover:bg-rose-50 p-2 rounded-lg transition flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* ========== דייר ========== */}
-              {!isCommittee && activeTab === 'updates' && (
-                <div className="space-y-5">
-                  <div className="px-1">
-                    <h2 className="text-xl font-bold text-slate-800">עדכונים מהוועד</h2>
-                    <p className="text-sm text-slate-500 mt-0.5">הודעות ועדכונים שוטפים לדיירי הבניין.</p>
-                  </div>
-                  {announcements.length === 0 ? (
-                    <div className={`${cardBase} p-8 text-center text-slate-400`}><Megaphone className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-sm">אין עדכונים חדשים כרגע.</p></div>
-                  ) : (
-                    <div className="space-y-3">
-                      {announcements.map(a => {
-                        const unread = !readAnns.includes(a.id);
-                        return (
-                          <button key={a.id} onClick={() => openAnnouncement(a)} className={`${cardBase} w-full p-4 text-right flex items-center gap-3 hover:bg-slate-50 active:scale-[0.99] transition`}>
-                            <div className="w-9 h-9 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><Megaphone className="w-4 h-4 text-indigo-500" /></div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-semibold text-slate-800 truncate">{a.title}</h4>
-                                {unread && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 flex-shrink-0">חדש</span>}
-                              </div>
-                              <p className="text-xs text-slate-400 mt-0.5">{a.date}</p>
-                            </div>
-                            <ChevronLeft className="w-5 h-5 text-slate-300 flex-shrink-0" />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {openedAnn && (
-                    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-30 p-4" onClick={closeAnnouncement}>
-                      <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-5 space-y-3 bm-sheet" onClick={(e) => e.stopPropagation()}>
-                        {/* מקום לפרסומת עתידית — יוצג כאן לפני תוכן ההודעה */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0"><div className="w-9 h-9 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><Megaphone className="w-4 h-4 text-indigo-500" /></div><h3 className="font-bold text-slate-800 text-lg min-w-0">{openedAnn.title}</h3></div>
-                          <button onClick={closeAnnouncement} className="text-slate-400 hover:text-slate-600 p-1 flex-shrink-0"><X className="w-5 h-5" /></button>
-                        </div>
-                        {openedAnn.body && <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{openedAnn.body}</p>}
-                        <p className="text-xs text-slate-400 pt-2 border-t border-slate-100">{openedAnn.date}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!isCommittee && activeTab === 'rtickets' && (
-                <div className="space-y-5">
-                  <div className="px-1">
-                    <h2 className="text-xl font-bold text-slate-800">מצב תקלות בבניין</h2>
-                    <p className="text-sm text-slate-500 mt-0.5">דווח/י על תקלה — והוועד ושאר הדיירים יראו אותה.</p>
-                  </div>
-                  <div className={`${cardBase} p-4`}>
-                    <div className="flex flex-col sm:flex-row gap-2.5">
-                      <input type="text" placeholder="מה התקלה? לדוגמה: מנורה שרופה בקומה 3" value={newRTicket}
-                        onChange={(e) => setNewRTicket(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && handleResidentReport()}
-                        className={`${inputBase} flex-1`} />
-                      <button onClick={handleResidentReport} className="bg-amber-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-amber-600 active:scale-95 transition flex items-center justify-center gap-1.5"><Plus className="w-4 h-4" /> דווח על תקלה</button>
-                    </div>
-                  </div>
-                  {(!online || pendingCount > 0) && (
-                    <div className={`flex items-center gap-2 text-sm px-3.5 py-2.5 rounded-xl ring-1 ${online ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-700 ring-amber-200'}`}>
-                      <Clock className="w-4 h-4 flex-shrink-0" />
-                      {online ? (pendingCount > 0 ? 'הדיווחים שהמתינו נשלחו ✓' : '') : `אין חיבור — הדיווח יישמר ${pendingCount > 0 ? '(' + pendingCount + ' ממתינים) ' : ''}ויישלח אוטומטית כשתחזור הרשת.`}
-                    </div>
-                  )}
-                  {!visibility.faults ? (
-                    <div className={`${cardBase} p-8 text-center text-slate-400`}><EyeOff className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-sm">הוועד טרם פרסם מידע על תקלות.</p></div>
-                  ) : publicTickets.length === 0 ? (
-                    <div className={`${cardBase} p-8 text-center text-slate-400`}><CheckCircle2 className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-sm">אין תקלות פעילות שפורסמו.</p></div>
-                  ) : (
-                    <div className="space-y-3">
-                      {publicTickets.map(t => {
-                        const done = t.status === 'טופל';
-                        return (
-                          <div key={t.id} className={`${cardBase} p-4`}>
-                            <div className="flex items-start gap-3">
-                              <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${done ? 'bg-emerald-50' : 'bg-amber-50'}`}>
-                                {done ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : <Clock className="w-5 h-5 text-amber-600" />}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-1.5 min-w-0"><h4 className="font-semibold text-slate-800 truncate">{t.title}</h4>{ticketHasNew(t) && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-600 flex-shrink-0">חדש</span>}</div>
-                                  <div className="flex items-center gap-1.5 flex-shrink-0">{t.pendingSync && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">ממתין לשליחה</span>}{t.reportedBy === 'resident' && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">דייר</span>}<span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{done ? 'טופל' : 'בטיפול'}</span></div>
-                                </div>
-                                <p className="text-xs text-slate-400 mt-1.5">{done ? `דווח ${t.createdDate} · טופל ${t.resolvedDate}` : `דווח ${t.createdDate} · בטיפול`}</p>
-                              </div>
-                            </div>
-                            {(t.steps || []).length > 0 && (
-                              <button onClick={() => markTicketSeen(t)} className="w-full text-right mt-3 pt-3 border-t border-slate-100">
-                                <p className="text-xs font-semibold text-slate-500 mb-2 flex items-center gap-1.5"><Wrench className="w-3.5 h-3.5" /> מעקב התקדמות</p>
-                                <div className="pr-1 space-y-2.5">
-                                  {t.steps.map((st, si) => (
-                                    <div key={st.id} className="flex gap-2.5">
-                                      <div className="flex flex-col items-center flex-shrink-0">
-                                        <div className={`w-2.5 h-2.5 rounded-full ${si === t.steps.length - 1 ? 'bg-indigo-600' : 'bg-slate-300'}`}></div>
-                                        {si < t.steps.length - 1 && <div className="w-px flex-1 bg-slate-200 my-0.5"></div>}
-                                      </div>
-                                      <div className="flex-1 min-w-0 -mt-1 pb-1">
-                                        <div className="flex items-center justify-between gap-2"><span className="text-sm font-semibold text-slate-700">{st.title}</span><span className="text-[11px] text-slate-400 bm-num flex-shrink-0">{st.date}</span></div>
-                                        {st.note && <p className="text-xs text-slate-500 mt-0.5">{st.note}</p>}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!isCommittee && activeTab === 'finance' && (
-                <div className="space-y-5">
-                  <div className="px-1">
-                    <h2 className="text-xl font-bold text-slate-800">שקיפות כספית</h2>
-                    <p className="text-sm text-slate-500 mt-0.5">סיכום אנונימי — ללא שמות וללא מספרי דירות.</p>
-                  </div>
-                  {!visibility.finance ? (
-                    <div className={`${cardBase} p-8 text-center text-slate-400`}><EyeOff className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-sm">הוועד טרם פרסם סיכום כספי.</p></div>
-                  ) : (
-                    <React.Fragment>
-                      <div className={`${cardBase} p-5 space-y-2.5`}>
-                        <p className="font-bold text-center text-slate-800 border-b border-slate-100 pb-2">סיכום כספי · {newBalance.quarter}</p>
-                        {(() => {
-                          const qd = buildQuarterData();
-                          if (quarterIsFuture(newBalance.quarter)) return (<div className="text-center text-slate-400 text-sm py-6">הרבעון טרם התחיל — אין עדיין נתונים להצגה.</div>);
-                          return (
-                            <div className="space-y-2 pt-1">
-                              <div className="flex justify-between"><span className="text-slate-500 text-sm">יתרת פתיחה (מרבעון קודם)</span><span className="bm-num font-bold text-slate-500">₪{qd.opening}</span></div>
-                              <div className="flex justify-between"><span className="text-slate-500 text-sm">סך גבייה שהתקבלה ברבעון</span><span className="bm-num font-bold text-emerald-600">+₪{qd.collected}</span></div>
-                              <div className="flex justify-between"><span className="text-slate-500 text-sm">פחות הוצאות</span><span className="bm-num font-bold text-rose-600">−₪{qd.totalExp}</span></div>
-                              {qd.spCollected > 0 && <div className="flex justify-between"><span className="text-slate-500 text-sm">גבייה מיוחדת שנגבתה · {qd.spPaidCount} דיירים</span><span className="bm-num font-bold text-emerald-600">+₪{qd.spCollected}</span></div>}
-                              <div className="flex justify-between border-t border-slate-100 pt-2"><span className="text-slate-700 text-sm font-semibold">יתרה מחושבת בבנק</span><span className="bm-num font-bold text-emerald-600">₪{qd.computed}</span></div>
-                              <div className="flex justify-between text-xs pt-1"><span className="text-slate-400">חוב שלא שולם (מצטבר · {qd.debtorsQ.length} דיירים)</span><span className="bm-num font-semibold text-rose-500">−₪{qd.totalDebt}</span></div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      {visibility.expenses && (
-                        <div className={`${cardBase} overflow-hidden`}>
-                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-100 font-semibold text-slate-700 text-sm">פירוט הוצאות הבניין</div>
-                          <div className="divide-y divide-slate-100">
-                            {expenses.map(e => (
-                              <div key={e.id} className="p-4 flex justify-between items-center gap-3 text-sm">
-                                <div className="min-w-0"><p className="font-medium text-slate-700 truncate">{e.description}</p><span className="text-xs text-slate-400">{e.category} · {e.date}</span></div>
-                                <span className="bm-num font-bold text-rose-600 flex-shrink-0">₪{e.amount}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </React.Fragment>
-                  )}
-                </div>
-              )}
-
-            </main>
-          </div>
-
-          {/* תיקיית דירה (ועד בלבד) */}
-          {isCommittee && selectedApt && (
-            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center z-30" onClick={() => setSelectedId(null)}>
-              <div className="bm-sheet bg-slate-50 w-full sm:max-w-lg sm:rounded-3xl rounded-t-3xl max-h-[88vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-                <div className="sticky top-0 bg-gradient-to-l from-indigo-600 to-blue-600 text-white px-5 py-4 flex items-center justify-between sm:rounded-t-3xl">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center flex-shrink-0"><Folder className="w-5 h-5 text-amber-300" /></div>
-                    <div className="min-w-0"><h3 className="font-bold text-lg leading-tight">תיקיית דירה {selectedApt.number}</h3><p className="text-[11px] text-indigo-100/80">קומה {selectedApt.floor || '—'} · {selectedApt.residents.length} דיירים</p></div>
-                  </div>
-                  <button onClick={() => setSelectedId(null)} className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center active:scale-95 transition"><X className="w-5 h-5" /></button>
-                </div>
-                <div className="p-5 space-y-5">
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <div className="flex items-center justify-between"><h4 className="font-semibold text-slate-700 flex items-center gap-2"><Users className="w-4 h-4 text-indigo-500" /> דיירים</h4><button onClick={() => addResident(selectedApt.id)} className="text-xs font-semibold text-indigo-600 flex items-center gap-1 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition"><Plus className="w-3.5 h-3.5" /> הוסף דייר</button></div>
-                    <div className="space-y-3">
-                      {selectedApt.residents.map((r, idx) => (
-                        <div key={idx} className="bg-white rounded-2xl p-3.5 space-y-3 ring-1 ring-slate-200">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-10 h-10 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-lg flex-shrink-0">{(r.name || '').trim().charAt(0) || '?'}</div>
-                            <input value={r.name} placeholder="שם מלא" onChange={(e) => updateResident(selectedApt.id, idx, { name: e.target.value })} className="flex-1 min-w-0 px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                            <button onClick={() => removeResident(selectedApt.id, idx)} className="w-10 h-10 flex items-center justify-center text-rose-500 hover:bg-rose-50 rounded-xl transition flex-shrink-0"><Trash2 className="w-4 h-4" /></button>
-                          </div>
-                          <select value={r.role} onChange={(e) => updateResident(selectedApt.id, idx, { role: e.target.value })} className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400"><option>בעלים</option><option>שוכר</option><option>בן/בת זוג</option></select>
-                          <button onClick={() => updateResident(selectedApt.id, idx, { committee: !r.committee })} className={`w-full py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-1.5 ${r.committee ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}><ShieldCheck className="w-4 h-4" /> {r.committee ? 'חבר ועד ✓' : 'סמן כחבר ועד'}</button>
-                          <div className="flex items-stretch gap-2">
-                            <input value={r.phone} placeholder="מספר טלפון" inputMode="tel" onChange={(e) => updateResident(selectedApt.id, idx, { phone: e.target.value })} className="bm-num flex-1 min-w-0 px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                            <a href={r.phone ? `tel:${r.phone.replace(/[^0-9+]/g, '')}` : undefined} className={`px-4 flex items-center gap-1.5 rounded-xl text-sm font-semibold transition flex-shrink-0 ${r.phone ? 'bg-emerald-500 text-white hover:bg-emerald-600 active:scale-95' : 'bg-slate-100 text-slate-300 pointer-events-none'}`}><Phone className="w-4 h-4" /> חייג</a>
-                          </div>
-                          <div className="bg-slate-50 rounded-xl ring-1 ring-slate-100 p-3 space-y-2.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-semibold text-slate-600 flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-indigo-500" /> חשבון כניסה לדייר</span>
-                              {r.mustChange ? <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">סיסמה זמנית</span> : <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">פעיל</span>}
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-400 mb-1">שם משתמש</label>
-                              <input value={r.username} onChange={(e) => updateResident(selectedApt.id, idx, { username: e.target.value })} className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-400 mb-1">סיסמה</label>
-                              <input value={r.password} onChange={(e) => updateResident(selectedApt.id, idx, { password: e.target.value, mustChange: true })} className="bm-num w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-left focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                            </div>
-                            <button onClick={() => resetResidentPassword(selectedApt.id, idx)} className="w-full py-2 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 active:scale-95 transition">אפס סיסמה זמנית חדשה</button>
-                            <p className="text-[10px] text-slate-400 leading-relaxed">לאחר איפוס, הדייר יתבקש לבחור סיסמה חדשה בכניסה הבאה.</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <h4 className="font-semibold text-slate-700 flex items-center gap-2"><Folder className="w-4 h-4 text-indigo-500" /> פרטי הדירה</h4>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">קומה</label><input value={selectedApt.floor} onChange={(e) => updateApt(selectedApt.id, { floor: e.target.value })} className="w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                      <div><label className="text-xs font-medium text-slate-500 mb-1.5 flex items-center gap-1"><Car className="w-3.5 h-3.5" /> חניה</label><input value={selectedApt.parking} onChange={(e) => updateApt(selectedApt.id, { parking: e.target.value })} className="w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">דמי ועד חודשיים (₪)</label><input type="number" inputMode="numeric" value={selectedApt.monthlyFee} onChange={(e) => updateApt(selectedApt.id, { monthlyFee: Number(e.target.value) })} className="bm-num w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400" /></div>
-                      <div><label className="block text-xs font-medium text-slate-500 mb-1.5">חוב מחושב (₪)</label><div className={`bm-num w-full px-3 py-2.5 text-base rounded-xl ring-1 ${aptDebt(selectedApt) > 0 ? 'bg-rose-50 ring-rose-200 text-rose-600 font-bold' : 'bg-slate-50 ring-slate-200 text-slate-500'}`}>₪{aptDebt(selectedApt)}</div></div>
-                      <p className="col-span-2 text-[11px] text-slate-400 leading-relaxed -mt-1">החוב מחושב אוטומטית: מספר החודשים השנה שלא סומנו כ"שולם" × דמי הוועד. סימון תשלום מעדכן אותו מיד.</p>
-                    </div>
-                    <div><label className="block text-xs font-medium text-slate-500 mb-1.5">הערות</label><textarea value={selectedApt.notes} rows="2" onChange={(e) => updateApt(selectedApt.id, { notes: e.target.value })} placeholder="הערות פנימיות לוועד..." className="w-full px-3 py-2.5 text-base bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-none"></textarea></div>
-                    <div className={`flex items-center justify-between gap-2 p-3 rounded-xl ring-1 ${selectedApt.exempt ? 'bg-indigo-50 ring-indigo-200' : 'bg-slate-50 ring-slate-100'}`}>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-700 flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-indigo-500" /> פטור מדמי ועד</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">לדוגמה: חבר ועד שפטור מתשלום בגלל תפקידו. לא ייכלל ביעד הגבייה ובחובות.</p>
-                      </div>
-                      <Toggle on={selectedApt.exempt} onClick={() => updateApt(selectedApt.id, { exempt: !selectedApt.exempt })} />
-                    </div>
-                  </div>
-
-                  {selectedApt.exempt && (
-                    <div className={`${cardBase} p-4`}>
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><ShieldCheck className="w-5 h-5 text-indigo-500" /></div>
-                        <div><h4 className="font-semibold text-slate-800">דירה פטורה מדמי ועד</h4><p className="text-sm text-slate-500 mt-0.5">אין מעקב תשלומים או חוב לדירה זו. לביטול הפטור — כבו את המתג ב"פרטי הדירה".</p></div>
-                      </div>
-                    </div>
-                  )}
-                  {!selectedApt.exempt && (
-                  <div className={`${cardBase} p-4 space-y-3`}>
-                    <div className="flex items-center justify-between"><h4 className="font-semibold text-slate-700 flex items-center gap-2"><CalendarDays className="w-4 h-4 text-indigo-500" /> מעקב תשלומים {YEAR}</h4><span className="bm-num text-sm font-bold text-emerald-600">₪{yearPaidTotal(selectedApt)} שולמו</span></div>
-                    <p className="text-xs text-slate-400">לחץ על חודש כדי לסמן שולם / לבטל.</p>
-                    <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                      {Array.from({ length: 12 }).map((_, i) => {
-                        const key = mKey(i);
-                        const paid = selectedApt.payments[key] != null;
-                        const isCurrent = key === CURRENT_MONTH;
-                        const isPast = key < CURRENT_MONTH;
-                        const cls = paid ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : isCurrent ? 'bg-amber-50 border-amber-200 text-amber-700' : isPast ? 'bg-rose-50 border-rose-200 text-rose-600' : 'bg-slate-50 border-slate-200 text-slate-400';
-                        return (<button key={i} onClick={() => toggleMonth(selectedApt.id, key)} className={`rounded-xl py-2 text-center border active:scale-95 transition ${cls}`}><div className="text-xs font-semibold">{MONTHS_SHORT[i]}</div><div className="bm-num text-[10px] mt-0.5">{paid ? `₪${selectedApt.payments[key]}` : isPast ? 'חוב' : isCurrent ? 'החודש' : '—'}</div></button>);
-                      })}
-                    </div>
-                  </div>
-                  )}
-
-                  {!selectedApt.exempt && (
-                  <div className={`${cardBase} p-4 space-y-2`}>
-                    <h4 className="font-semibold text-slate-700">היסטוריית תשלומים</h4>
-                    {Object.keys(selectedApt.payments).filter(k => k.startsWith(YEAR)).length === 0 ? (
-                      <p className="text-sm text-slate-400 py-2">טרם נרשמו תשלומים השנה.</p>
-                    ) : (
-                      <React.Fragment>
-                        <div className="divide-y divide-slate-100">
-                          {Object.keys(selectedApt.payments).filter(k => k.startsWith(YEAR)).sort().reverse().map((k) => {
-                            const i = Number(k.split('-')[1]) - 1;
-                            return (<div key={k} className="flex items-center justify-between py-2.5 text-sm"><span className="text-slate-600 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> {MONTHS_FULL[i]} {YEAR}</span><span className="bm-num font-semibold text-emerald-600">₪{selectedApt.payments[k]}</span></div>);
-                          })}
-                        </div>
-                        <div className="flex flex-col sm:flex-row gap-2 pt-3 mt-1 border-t border-slate-100">
-                          <button onClick={() => sendReceiptWA(selectedApt)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition flex items-center justify-center gap-1.5"><Megaphone className="w-4 h-4" /> תמונה + שליחה בוואטסאפ</button>
-                          <button onClick={() => downloadReceipt(selectedApt)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 active:scale-95 transition flex items-center justify-center gap-1.5"><Download className="w-4 h-4" /> הורד / הדפס PDF</button>
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">"תמונה + שליחה" מוריד אישור מעוצב כתמונה ופותח וואטסאפ עם הדייר — צרף/י את התמונה שהורדה (מהגלריה). "הורד / הדפס PDF" פותח מסמך להדפסה או שמירה כ-PDF.</p>
-                      </React.Fragment>
-                    )}
-                  </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <nav className="bm-nav-safe fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] z-20">
-            <div className={`max-w-5xl mx-auto grid ${navCols}`}>
-              {navTabs.map(({ id, label, Icon }) => {
-                const active = activeTab === id;
-                return (
-                  <button key={id} onClick={() => setActiveTab(id)} className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition active:scale-95 ${active ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'}`}>
-                    {active && <span className="absolute top-0 w-8 h-1 rounded-full bg-indigo-600"></span>}
-                    <Icon className={`w-5 h-5 transition-transform ${active ? 'scale-110' : ''}`} /><span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-
-          {isCommittee && confirmPay && (
-            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-40 p-4" onClick={() => setConfirmPay(null)}>
-              <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-3"><div className="w-11 h-11 rounded-2xl bg-amber-100 flex items-center justify-center flex-shrink-0"><AlertCircle className="w-6 h-6 text-amber-600" /></div><h3 className="font-bold text-slate-800 text-lg">אישור סימון תשלום</h3></div>
-                <p className="text-sm text-slate-600 leading-relaxed">לסמן את <span className="font-semibold text-slate-800">דירה {confirmPay.number} ({confirmPay.residents[0]?.name})</span> כ"שולם" עבור {MONTHS_FULL[4]} {YEAR}?{confirmPay.debt > 0 && <React.Fragment> פעולה זו תאפס גם את החוב המצטבר בסך <span className="font-semibold text-rose-600">₪{confirmPay.debt}</span>.</React.Fragment>}</p>
-                <div className="flex gap-2 justify-end pt-1"><button onClick={() => setConfirmPay(null)} className="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 active:scale-95 transition">ביטול</button><button onClick={confirmMarkPaid} className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> אשר ומחק חוב</button></div>
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    ReactDOM.createRoot(document.getElementById('root')).render(<BuildingManagementApp />);
-  </script>
-  <script type="module">
-  // Import the functions you need from the SDKs you need
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
-  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
-  // TODO: Add SDKs for Firebase products that you want to use
-  // https://firebase.google.com/docs/web/setup#available-libraries
-
-  // Your web app's Firebase configuration
-  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
-  const firebaseConfig = {
-    apiKey: "AIzaSyDi5o2VsajZBBvw5oUZaFAWYOT2ENlHE40",
-    authDomain: "vaad10-78c8b.firebaseapp.com",
-    projectId: "vaad10-78c8b",
-    storageBucket: "vaad10-78c8b.firebasestorage.app",
-    messagingSenderId: "233107967452",
-    appId: "1:233107967452:web:66507c14a14d198a111319",
-    measurementId: "G-GL6R2H4GNJ"
-  };
-
-  // Initialize Firebase
-  const app = initializeApp(firebaseConfig);
-  const analytics = getAnalytics(app);
-</script>
-</body>
-</html>
+     
